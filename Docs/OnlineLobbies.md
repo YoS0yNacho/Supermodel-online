@@ -189,6 +189,18 @@ modifiers. The relay needs inbound TCP and, optionally, UDP on that same port
 for the race-motion lane below. Keep it on a private network or VPN.
 The room's emulated video rate defaults to 57.524 Hz.
 
+Indy ring playout is nonblocking on the emulation thread. If no complete
+ordered pair is queued at a board tick, the client retains the last complete
+board image, advances only the local flip-gate, and returns immediately. It
+does not wait on the socket, fabricate/transmit a missing board frame, or send
+a completion for a missing peer pair. The old `SUPERMODEL_INDY_STALL_WAIT_MS`
+setting is not supported. On an accelerated AMD Xorg display with `-true-hz`,
+a five-minute two-cabinet test at 200 ms one-way / +/-50 ms jitter stayed in
+attract with no link loss; the two window titles reported 57.522 and 57.523 FPS
+(target 57.524 Hz). The old wait environment variable was deliberately set to
+1000 ms on both processes and had no effect. The sampled guest frame counter
+rate was 57.253 FPS, so the measurement difference is noted in the test report.
+
 The Indy-specific players-only patch selects an existing game initialization
 path that removes the non-player cars from the active list. The local test
 used one, two and three actual racers in 2–3 linked cabinets, at 100 ms

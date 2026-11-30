@@ -169,8 +169,13 @@ inline Known VisibleMotion(const Known& ordered,const Known& previous,const Know
   // let the loop advance from there. A state change (reset/correction) still
   // takes the ordered row.
   Known visible=ordered;
-  if (previous.motion && previous.tick>ordered.tick && previous.motion.state==ordered.motion.state &&
-      follows(ordered,previous)) visible=previous;
+  // Keep a UDP-led pose as the base only while its sample is still fresh.
+  // Otherwise packet loss could preserve the old pose indefinitely, even
+  // though the candidate loop below correctly rejects expired samples.
+  const bool previousFresh=!previous.sampleUs ||
+      (now>=previous.sampleUs && now-previous.sampleUs<=LeaveFreshUs);
+  if (previousFresh && previous.motion && previous.tick>ordered.tick &&
+      previous.motion.state==ordered.motion.state && follows(ordered,previous)) visible=previous;
   for (const Known* candidate:{&previous,&udp})
   {
     if (!candidate->sampleUs || now<candidate->sampleUs || now-candidate->sampleUs>LeaveFreshUs ||

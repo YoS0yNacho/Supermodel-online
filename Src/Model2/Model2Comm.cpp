@@ -883,11 +883,11 @@ void CModel2Comm::TickIndyPlayout(int frameStart, int frameSize, int frameOffset
       m_linkCount, m_indySeedLimit, m_indySeedPairs, m_indyPrimed, !m_indyFifo.empty());
   if (flowControlled && (isMaster ? !seeding : m_indyPrimed) && m_indyFifo.empty())
   {
-    // An empty ring is not a reason to block the emulation thread. Keep
-    // the previous guest view and retry next vblank. Do not fabricate a
-    // completion, consume a partial pair, or extend the master's credit
-    // window: the normal send below runs only when a pair is available.
+    // Empty-FIFO handling is strictly nonblocking: retain the last complete
+    // board image and advance only the local flip-gate. Do not synthesize or
+    // transmit a frame, or send a completion to another cabinet.
     ++m_indyMissed;
+    m_zfg ^= 1;
     m_linkTimer=0;
     m_zfgDelay=2;
     return;
