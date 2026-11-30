@@ -158,6 +158,10 @@ public:
   void LatestSrallycPose(unsigned seat,SrallycMotion::Received& out);
   void FailNativeLink(const char* reason);
   bool IndyOnline() const { return m_indyOnline; }
+  // Link establishment plus recent native pairs keep the guest's short local
+  // watchdog from mistaking relay transit time for a dead board. Hard link
+  // failures bypass the grace; prolonged pair silence expires it.
+  bool IndyNativeWatchdogGraceActive() const;
   unsigned IndyRelaySeat() const; // 1-based, or 0 until both relay channels are ready
   // Read-only hints for presentation, never consulted by native playout.
   uint64_t IndyPresentationAgeUs(unsigned row) const
@@ -286,6 +290,7 @@ private:
   unsigned m_indySeedLimit = 0;  // bounded startup credits, multi-seat master only
   uint64_t m_indyFfSentUs = 0;
   bool m_indyPrimed = false;
+  uint64_t m_indyLastPairUs = 0, m_indyLinkEstablishedUs = 0;
   unsigned m_indyReceived = 0, m_indyApplied = 0, m_indyMissed = 0;
   size_t m_indyHigh = 0;
   int  ReadFrame(int dataSize, bool wait = false);

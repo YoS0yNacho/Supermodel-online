@@ -121,6 +121,18 @@ bool CModel2Comm::OnlineSessionFailed() const
   return m_link && m_link->IsRelay() && (m_onlineFailed || m_link->RelayIndex() == -2);
 }
 
+bool CModel2Comm::IndyNativeWatchdogGraceActive() const
+{
+  if (!m_indyOnline || !m_link || !m_connected || m_linkAlive != 1 || OnlineSessionFailed())
+    return false;
+  const uint64_t now = IndyNowUs();
+  const uint64_t anchor = m_indyLastPairUs ? m_indyLastPairUs : m_indyLinkEstablishedUs;
+  if (!anchor || now < anchor) return false;
+  const uint64_t rtt = m_link->GetIncomingClock().rtt;
+  const uint64_t graceUs = std::clamp<uint64_t>(rtt > UINT64_MAX/8 ? UINT64_MAX : rtt*8, 5000000, 10000000);
+  return now - anchor <= graceUs;
+}
+
 unsigned CModel2Comm::IndyRelaySeat() const
 {
   if (!m_indyOnline || !m_connected || !m_link) return 0;
@@ -392,9 +404,10 @@ bool CModel2Comm::ConfigureIndyOnline()
   {
     // The native watchdog checks its predecessor's 0,1,2 sequence each frame.
     // Do not publish a burst of several received ring aggregates at once.
-    m_indyDepth = 1;
+    if (!std::getenv("SUPERMODEL_INDY_EXPERIMENT"))
+      m_indyDepth = 1;
     m_indyMaxQueueUs = 250000;
-    InfoLog("INDY 500 Online: %u seats; flow-controlled data/FC ring, local receive age cap=250 ms.", count);
+    InfoLog("INDY 500 Online: %u seats; flow-controlled data/FC ring, prime=%u pairs, local receive age cap=250 ms.", count, m_indyDepth);
   }
   else
     InfoLog("INDY 500 Online: two-seat playout prime=%u pairs, queue age cap=%.1f ms.", m_indyDepth, m_indyMaxQueueUs / 1000.0);
@@ -437,6 +450,7 @@ bool CModel2Comm::EstablishLink()
   }
   InfoLog("Model 2 communication board: link established, id %d of %d.", m_linkID, m_linkCount);
   m_linkAlive = 1;
+  if (m_indyOnline) m_indyLinkEstablishedUs = IndyNowUs();
   m_shared[0] = 0x01;
   m_shared[2] = m_linkID;
   m_shared[3] = m_linkCount;
@@ -731,6 +745,8 @@ void CModel2Comm::ClearIndyPlayout()
   m_indyFfSentUs = 0;
   m_indyFifo.clear();
   m_indyPartial = {};
+  m_indyLastPairUs=0;
+  m_indyLinkEstablishedUs=0;
   m_indyReceived = m_indyApplied = m_indyMissed = 0;
   m_indyHigh = 0;
   m_indyPeakAgeUs = 0;
@@ -804,6 +820,7 @@ bool CModel2Comm::DrainIndyPairs(int dataSize, uint8_t other)
       pair.sync.resize(dataSize);
       pair.sync[0]=0xfc; pair.sync[1]=fc;
       pair.arrivedUs=info.receivedUs;
+      m_indyLastPairUs=info.receivedUs;
       m_indyFifo.push_back(std::move(pair));
       m_indyHigh=std::max(m_indyHigh,m_indyFifo.size());
       ++m_indyReceived;
@@ -835,6 +852,7 @@ bool CModel2Comm::DrainIndyPairs(int dataSize, uint8_t other)
         return false;
       }
       m_indyPartial.sync = std::move(frame);
+      m_indyLastPairUs=info.receivedUs;
       m_indyFifo.push_back(std::move(m_indyPartial));
       m_indyPartial = {};
       ++m_indyReceived;

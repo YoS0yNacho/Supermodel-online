@@ -107,6 +107,33 @@ public:
 
   void SetTraceCallback(std::function<void(UINT32 ip)> cb) { m_trace = std::move(cb); }
 
+  // One-shot guest instruction breakpoint. The callback runs before fetch and
+  // execution then remains stopped at this I960 address.
+  void SetDebugBreakpoint(UINT32 address, std::function<void()> callback)
+  {
+    m_debugBreakpointAddress = address;
+    m_debugBreakpoint = std::move(callback);
+    m_debugBreakpointReported = false;
+  }
+  void ClearDebugBreakpoint()
+  {
+    m_debugBreakpointAddress = ~0u;
+    m_debugBreakpoint = nullptr;
+    m_debugBreakpointReported = false;
+  }
+
+  // Non-stopping hook immediately before a verified guest instruction.
+  void SetInstructionHook(UINT32 address, std::function<void()> callback)
+  {
+    m_instructionHookAddress = address;
+    m_instructionHook = std::move(callback);
+  }
+  void ClearInstructionHook()
+  {
+    m_instructionHookAddress = ~0u;
+    m_instructionHook = nullptr;
+  }
+
   // Calls fn once this many cycles have run after the current instruction (a
   // device that reacts a little after a write: Model 2's sound interrupt check).
   // FlushDelayed() calls a pending one now (before a save state).
@@ -267,6 +294,11 @@ private:
   std::function<void(UINT32)> m_trace;
   UINT32 m_gateAddress = ~0u;
   std::function<bool()> m_gate;
+  UINT32 m_debugBreakpointAddress = ~0u;
+  std::function<void()> m_debugBreakpoint;
+  bool m_debugBreakpointReported = false;
+  UINT32 m_instructionHookAddress = ~0u;
+  std::function<void()> m_instructionHook;
   std::function<void()> m_delayFn;
   int  m_delayRemaining = 0;
   bool m_delayArmed = false;      // armed by the instruction now running: counting starts after it

@@ -2455,8 +2455,17 @@ void CI960::execute_run()
 
 	while(m_icount > 0) {
 		m_PIP = m_IP;
+		if (m_IP == m_debugBreakpointAddress && m_debugBreakpoint) {
+			if (!m_debugBreakpointReported) {
+				m_debugBreakpointReported = true;
+				m_debugBreakpoint();
+			}
+			return;
+		}
 		if (m_IP == m_gateAddress && m_gate && !m_stall_state.burst_mode && !m_gate())
 			return;
+		if (m_IP == m_instructionHookAddress && m_instructionHook)
+			m_instructionHook();
 		if (m_trace)
 			m_trace(m_IP);   // debugger_instruction_hook
 

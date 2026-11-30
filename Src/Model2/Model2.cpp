@@ -1646,8 +1646,14 @@ void CModel2::WriteDword(uint32_t addr, uint32_t data, uint32_t mask)
       }
     }
   }
-  if (g_wlog && addr >= 0x0053c7a0 && addr < 0x0053e000)
-    std::fprintf(g_wlog, "W %u %06x %06x %08x %08x\n", g_wlogFrame, g_wlogIP, addr, data, mask);
+  const bool indyModeWrite = addr == 0x0053c284 || addr == 0x0053c288;
+  const bool indyTimerWrite = addr == 0x005ec6b0 || addr == 0x005ec6b4;
+  if (g_wlog && ((addr >= 0x0053c7a0 && addr < 0x0053e000) || indyModeWrite || indyTimerWrite))
+  {
+    const uint32_t writePC = m_running==CPU_I960 ? m_i960.GetPIP() : g_wlogIP;
+    std::fprintf(g_wlog, "W %u %06x %06x %08x %08x\n", g_wlogFrame, writePC, addr, data, mask);
+    if (indyModeWrite) std::fflush(g_wlog);
+  }
   if (g_indyLab && m_running==CPU_I960 && IndyMotionRaceActive() &&
       Get32(m_workRAM,INDY_RACE_COUNT)==2) {
     const unsigned local=Get32(m_workRAM,INDY_LOCAL_ACTOR);
@@ -4333,6 +4339,45 @@ namespace I960PcHit {
     if (snapBase) std::signal(SIGUSR1, Snapshot);
 #endif
 
+    if (const char* breakpoint = std::getenv("SUPERMODEL_I960_BREAKPOINT")) {
+      char* end = nullptr;
+      const unsigned long address = std::strtoul(breakpoint, &end, 0);
+      if (end != breakpoint && *end == '\0' && address <= 0xfffffffful) {
+        const char* report = std::getenv("SUPERMODEL_I960_BREAKPOINT_LOG");
+        cpu.SetDebugBreakpoint(static_cast<uint32_t>(address),
+          [&cpu, &workRAM, &frameNumber, address, report]() {
+            FILE* out = report ? std::fopen(report, "w") : stderr;
+            if (!out) out = stderr;
+            unsigned length = 0;
+            const std::string instruction = cpu.Disassemble(static_cast<uint32_t>(address), &length);
+            std::fprintf(out, "I960_BREAK frame=%llu pc=%08lx length=%u instruction=%s\n",
+                         (unsigned long long)frameNumber, address, length, instruction.c_str());
+            for (unsigned r = 0; r < 32; ++r)
+              std::fprintf(out, "r%02u=%08x%s", r, cpu.GetReg(r), (r % 4 == 3) ? "\n" : " ");
+            std::fprintf(out, "WORK_RAM[0x3c200..0x3c2fc]\n");
+            for (unsigned off = 0x3c200; off <= 0x3c2fc && off + 4 <= workRAM.size(); off += 4)
+              std::fprintf(out, "%05x:%08x%s", off, Get32(workRAM, off), ((off - 0x3c200) % 16 == 12) ? "\n" : " ");
+            auto dumpRAM = [&](uint32_t address, const char* label, unsigned bytes) {
+              std::fprintf(out, "RAM %s at %08x\n", label, address);
+              const uint32_t first = address > bytes / 2 ? (address - bytes / 2) & ~3u : address & ~3u;
+              const uint32_t last = address + bytes / 2;
+              for (uint32_t a = first; a <= last; a += 4) {
+                if (a < 0x500000 || a - 0x500000 + 4 > workRAM.size()) continue;
+                std::fprintf(out, "%08x:%08x%s", a, Get32(workRAM, a - 0x500000),
+                             ((a - first) % 16 == 12) ? "\n" : " ");
+              }
+              std::fputc('\n', out);
+            };
+            dumpRAM(cpu.GetReg(17), "g17 object", 0x100);
+            dumpRAM(0x005ec6b0, "network timeout counter", 0x40);
+            dumpRAM(0x0053c320, "Indy board status", 0x40);
+            dumpRAM(cpu.GetReg(29), "r29 stack/frame", 0x100);
+            std::fflush(out);
+            if (report && out != stderr) std::fclose(out);
+          });
+      }
+    }
+
     path = std::getenv("SUPERMODEL_I960_PCHIT");
     if (!path) return;
     std::signal(SIGTERM, OnSignal);
@@ -5159,6 +5204,27 @@ Result CModel2::Init(const Game &game, const ROMSet &rom_set)
         m_i960.SetInstructionGate(INDY_ENTRY_PC, [this] { return IndyEntryInstruction(); });
       else
         m_comm.FailIndyEntry("unverified INDY 500 program revision");
+
+      // The ROM's startup watchdog assumes local board-response cadence.
+      // For this verified Indy ROM, expand its guest-side bound during the
+      // bounded post-link window and while native ring pairs keep arriving.
+      // Hard link failure and prolonged pair silence still take the ROM's
+      // original error path. This never waits on a CPU, thread, or socket.
+      const bool verifiedWatchdogCode = m_program.size()==PROGRAM_SIZE &&
+        crc32(0,m_program.data(),PROGRAM_SIZE)==0x7d073f6e;
+      if (verifiedWatchdogCode)
+      {
+        // The ROM's local 240-tick network watchdog is shorter than relay
+        // transit plus the native ring's response cadence. Expand its bound
+        // only while the relay link is established and a complete native pair
+        // has arrived recently (or during the bounded post-link startup grace).
+        // A disconnected or silent stream falls back to the ROM's own error.
+        m_i960.SetInstructionHook(0x0a6b5c, [this] {
+          if (m_comm.IndyNativeWatchdogGraceActive())
+            m_i960.SetReg(23,0x7ffffff0u); // g7: retain the guest compare and success path
+        });
+        InfoLog("INDY 500 Online: latency-aware guest watchdog enabled for the verified ROM.");
+      }
       // Separate from the entry gate: an unknown render path disables only
       // presentation. Verify the copy, the exact draw operands and push/pop.
       const bool motionCode = Get32(m_program,INDY_POSE_RX_PC)==0x90a1215c &&
