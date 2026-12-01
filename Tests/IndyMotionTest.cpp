@@ -117,7 +117,33 @@ static void TestCadence()
               rawErr,predErr,rawChg,predChg);
 }
 
+static void TestLongJitterHold()
+{
+  Predictor p;
+  Sample last;
+  Pose shown{};
+  for (unsigned frame=1;frame<=32;++frame)
+  {
+    last=At(frame,{1.45*frame,0},uint16_t(frame*90));
+    shown=p.Step(last,frame,3.5,1);
+  }
+  const double raw=last.pose.p.x;
+  // Simulate an 11-frame relay gap: the guest keeps drawing, but no newer
+  // native row arrives. The predictor must coast instead of pinning the car.
+  for (unsigned missing=1;missing<=11;++missing)
+  {
+    shown=p.Step(last,32+missing,3.5,1);
+    assert(shown.p.x>raw+0.05);
+    assert((shown.p-last.pose.p).Length()<=MaxShift+1e-9);
+  }
+  // The next delayed sample is accepted and correction remains bounded.
+  const auto resumed=At(44,{1.45*44,0},uint16_t(44*90));
+  shown=p.Step(resumed,44,3.5,1);
+  assert((shown.p-resumed.pose.p).Length()<=MaxShift+1e-9);
+  std::puts("PASS Indy: bounded visual coast through 11-frame jitter gap and clean resume");
+}
+
 int main()
 {
-  TestMapping(); TestBounds(); TestCadence();
+  TestMapping(); TestBounds(); TestCadence(); TestLongJitterHold();
 }

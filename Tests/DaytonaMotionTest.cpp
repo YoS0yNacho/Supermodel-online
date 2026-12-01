@@ -158,8 +158,34 @@ static void DrawCases()
   assert(!draw.udp && !draw.weight && draw.shown.p.x==next.pose.p.x && draw.shown.yaw==next.pose.yaw);
 }
 
+static void JitterCoastCase()
+{
+  Predictor predictor;
+  Row r=Car(20,20,0,0);
+  Pose shown{};
+  for (unsigned f=1;f<=2;++f)
+  {
+    r=Car(uint8_t(20+f),20.0+0.7*f,0,0);
+    const auto d=predictor.Step(r,r.pose,50,{},f,100000+f*FrameUs);
+    shown=d.shown;
+  }
+  const double raw=r.pose.p.x;
+  for (unsigned missing=1;missing<=11;++missing)
+  {
+    const auto d=predictor.Step(r,r.pose,50,{},2+missing,100000+(2+missing)*FrameUs);
+    shown=d.shown;
+    assert(d.tcp.p.x>raw+0.05);
+    assert((d.shown.p-r.pose.p).Length()<=MaxShift+1e-9);
+  }
+  const auto atDeadline=predictor.Step(r,r.pose,50,{},14,100000+14*FrameUs);
+  assert((atDeadline.tcp.p-r.pose.p).Length()<=MaxShift+1e-9);
+  const auto resumed=Car(34,29.8,0,0);
+  const auto d=predictor.Step(resumed,resumed.pose,50,{},15,100000+15*FrameUs);
+  assert((d.shown.p-resumed.pose.p).Length()<=MaxShift+1e-9);
+}
+
 int main()
 {
-  BackupCases();DatagramCases();DrawCases();
-  std::cout<<"PASS Daytona Rev A: mirrored backup, options/seat bounds, native row/UDP guards, native-first draw and fade\n";
+  BackupCases();DatagramCases();DrawCases();JitterCoastCase();
+  std::cout<<"PASS Daytona Rev A: mirrored backup, options/seat bounds, native row/UDP guards, jitter coast and fade\n";
 }

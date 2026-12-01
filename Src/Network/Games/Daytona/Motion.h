@@ -155,6 +155,7 @@ public:
   static constexpr double CorrectionFrames=6.0;
   static constexpr double HoldHeadroomFrames=3.0;
   static constexpr unsigned MaxSourceGap=120;
+  static constexpr double StaleFadeStartFrames=8.0, MaxStaleFrames=12.0;
 
   void Clear() {*this={};}
   Draw Step(Row r,Pose native,double nearest,const Received& latest,uint64_t frame,uint64_t now,double frameUs=FrameUs) {
@@ -162,7 +163,7 @@ public:
         r.seat!=m_row.seat || frame<=m_frame || frame-m_frame>3 || (native.p-r.pose.p).Length()>4.5)
       return Seed(r,native,frame);
     if (r.key!=m_row.key) {
-      if (frame-m_seen>9 || !Continuous(m_row,r)) return Seed(r,native,frame);
+      if (frame-m_seen>MaxStaleFrames || !Continuous(m_row,r)) return Seed(r,native,frame);
       const unsigned delta=Ticks(m_row,r);
       if (delta>MaxSourceGap) return Seed(r,native,frame);
       const double inv=1.0/double(delta);
@@ -197,7 +198,7 @@ public:
       m_warm=true;m_seen=frame;m_receivedFrame=frame;m_row=r;
     }
     const auto stale=frame-m_seen;
-    if (!m_warm || stale>=9 || m_velocity.Length()<.025) return Seed(r,native,frame);
+    if (!m_warm || stale>MaxStaleFrames || m_velocity.Length()<.025) return Seed(r,native,frame);
     const double elapsed=double(frame-m_frame);
     // Total sample age in frames: capture age + network delay + local
     // staleness. This is the key lead on high pings — the car must be

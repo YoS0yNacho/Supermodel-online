@@ -14,7 +14,8 @@ constexpr unsigned RowBytes = 0x1c0, RecordBytes = 0x18;
 constexpr unsigned Rx = 0x21c0, PayloadOffset = 0x24, TickOffset = 0x14;
 constexpr uint32_t GuestRx = 0x1a10000 + Rx + PayloadOffset;
 constexpr double FrameUs = 17384.0;  // Model 2: 424 lines × 41 us
-constexpr double MaxLead = 6.0, MaxCoast = 8.0, MaxShift = 12.0;
+constexpr double MaxLead = 6.0, MaxCoast = 10.0, MaxShift = 12.0;
+constexpr double StaleFadeStart = 8.0, MaxStaleFrames = 12.0;
 constexpr int MaxYawShift = 1536;    // 8.44 degrees
 
 struct Vec
@@ -149,7 +150,10 @@ public:
     else if (std::abs(leadError)>0.16)
       m_lead+=std::clamp(leadError,-0.065,0.065)*0.10;
     // Coast across brief holes, then fade back to the latest native pose.
-    const double fade=std::clamp((10.0-stale)/5.0,0.0,1.0);
+    // A short relay jitter burst should not make the remote car stop at the
+    // last received row. Coast at the filtered velocity for longer, then
+    // smoothly fade to native once the bounded stale horizon is reached.
+    const double fade=std::clamp((MaxStaleFrames-stale)/(MaxStaleFrames-StaleFadeStart),0.0,1.0);
     const double ahead=std::min(m_lead+stale,MaxCoast)*fade;
     const Vec goal=raw.p+m_speed*ahead;
     const double goalYaw=m_turn*ahead;

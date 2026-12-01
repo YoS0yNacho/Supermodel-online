@@ -15,6 +15,7 @@ namespace SrallycMotion
 inline constexpr unsigned Tx=0x2000, Rx=0x21c0, RowBytes=0x1c0, HeaderBytes=0x54;
 inline constexpr double FrameUs=1000000.0/SrallycOnline::RefreshRate;
 inline constexpr double MaxShift=6.0, MaxYawShift=0.16, TwoPi=6.283185307179586477;
+inline constexpr double StaleFadeStartFrames=8.0, MaxStaleFrames=12.0;
 inline constexpr unsigned HistorySize=24;
 inline constexpr uint64_t MaxUdpAgeUs=300000, MaxUncertaintyUs=80000;
 
@@ -97,16 +98,6 @@ inline Pose Bound(Pose native,Pose p)
 // projects closer to the local car. All points on the allowed shift stay
 // outside the contact radius by the triangle inequality. Do not shrink the
 // warm TCP pose based on (or reset it because of) a transient UDP target.
-inline constexpr double ContactRadius=5.0;
-inline Pose LimitContact(Pose native,Pose target,double nativeDistance)
-{
-  const double limit=std::clamp(0.4*(nativeDistance-ContactRadius),0.,MaxShift);
-  const Vec shift=target.p-native.p;
-  const double length=shift.Length();
-  const double yawLimit=MaxYawShift*limit/MaxShift;
-  return {length>limit ? native.p+shift*(limit/length) : target.p,
-          native.yaw+std::clamp(YawDiff(target.yaw,native.yaw),-yawLimit,yawLimit)};
-}
 inline bool Continuous(const Row& a,const Row& b,double ticks)
 {
   if (!a || !b || a.seat!=b.seat || a.scene!=b.scene || ticks<1 || ticks>HistorySize) return false;
@@ -217,13 +208,14 @@ public:
     if (!m_last || frame<m_frame || frame-m_frame>3 || a.seat!=m_last.seat || a.scene!=m_last.scene)
       return Seed(a,frame);
     if (frame==m_frame) return a.key==m_last.key ? m_draw : Draw{a.pose,a.pose};
-    const double distance=(local.pose.p-a.pose.p).Length();
-    if (distance<=ContactRadius) return Seed(a,frame);
+    // Remote-car presentation must be a function of the remote row and shared
+    // relay samples, not this cabinet's local-car distance. Per-client contact
+    // clipping made the same remote car render at different world positions.
     const auto step=double(frame-m_frame);
     const auto gap=frame-m_seen;
     if (a.key!=m_last.key)
     {
-      if (gap>9 || !Continuous(m_last,a,double(gap)+3)) return Seed(a,frame);
+      if (gap>MaxStaleFrames || !Continuous(m_last,a,double(gap)+3)) return Seed(a,frame);
       const auto dv=(m_last.velocity+a.velocity)*0.5;
       const auto difference=a.pose.p-m_last.pose.p;
       const auto v2=dv.Dot(dv);
@@ -234,9 +226,9 @@ public:
     }
     const double stale=double(frame-m_seen);
     const double speed=a.velocity.Length();
-    if (!m_updates || stale>=9 || speed<0.035) return Seed(a,frame);
-    const double fresh=std::clamp((9.0-stale)/4.0,0.,1.);
-    const double ahead=std::min(5.0,0.9+stale)*fresh;
+    if (!m_updates || stale>MaxStaleFrames || speed<0.035) return Seed(a,frame);
+    const double fresh=std::clamp((MaxStaleFrames-stale)/(MaxStaleFrames-StaleFadeStartFrames),0.,1.);
+    const double ahead=std::min(8.0,0.9+stale)*fresh;
     const auto target=a.pose.p+a.velocity*ahead;
     const auto carry=m_draw.tcp.p+a.velocity*(fresh*step);
     const double correction=std::max(0.22,std::min(1.0,(target-carry).Length()/2.8));
@@ -259,7 +251,7 @@ public:
     const double mix=m_weight*0.25;
     Pose shown=Bound(a.pose,{tcp.p+m_offset*mix,tcp.yaw+m_yawOffset*mix});
     m_frame=frame;
-    return m_draw={LimitContact(a.pose,shown,distance),LimitContact(a.pose,tcp,distance),udp,m_weight};
+    return m_draw={Bound(a.pose,shown),Bound(a.pose,tcp),udp,m_weight};
   }
 private:
   Draw Seed(const Row& a,uint64_t frame)
