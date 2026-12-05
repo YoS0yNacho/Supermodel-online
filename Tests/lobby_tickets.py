@@ -78,8 +78,8 @@ async def main():
     game = [g for g, _ in online.GAMES].index(args.game)
     mask = online.MODEL3_MASK
     indy = game == online.INDY500_GAME
-    if indy and not 2 <= args.players <= online.max_players_for_game(game):
-        ap.error(f'INDY 500 requires 2-{online.max_players_for_game(game)} cabinets')
+    if indy and not 1 <= args.players <= online.max_players_for_game(game):
+        ap.error(f'INDY 500 requires 1-{online.max_players_for_game(game)} cabinets')
     if args.options is not None and not online.valid_room_options(game, args.options):
         ap.error('Invalid options for this game')
     flags = GUI_FLAGS & ~64 if args.no_star else GUI_FLAGS

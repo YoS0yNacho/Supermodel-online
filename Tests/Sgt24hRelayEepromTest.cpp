@@ -26,7 +26,8 @@ int main() {
   for(unsigned i=0;i<64;++i)if(i<4||i>=36)assert(a[i]==old[i]);
   auto stable=a;assert(ConfigureRelayEeprom(a,seat,n)&&a==stable);
  }
- for(unsigned n:{0u,1u,5u,99u}){auto a=fixture(),old=a;assert(!ConfigureRelayEeprom(a,0,n)&&a==old);}
+ for(unsigned n:{0u,5u,99u}){auto a=fixture(),old=a;assert(!ConfigureRelayEeprom(a,0,n)&&a==old);}
+ {auto a=fixture();auto old=a;assert(ConfigureRelayEeprom(a,0,1)&&a!=old);}
  for(unsigned seat:{2u,4u,99u}){auto a=fixture(),old=a;assert(!ConfigureRelayEeprom(a,seat,2)&&a==old);}
  for(unsigned i=0;i<4;++i){auto a=fixture();a[i]^=1;auto old=a;assert(!ConfigureRelayEeprom(a,0,2)&&a==old);}
  auto a=fixture();a[4]^=1;assert(ConfigureRelayEeprom(a,1,4));assert(ValidSettings(a,4)&&ValidSettings(a,20));

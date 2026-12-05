@@ -30,7 +30,6 @@ async def test(count):
             c.send(b'OLJ1',struct.pack('<I',room));assert b'ROM' in await c.until(b'OLE1')
         for options in (2,256,512,1024):
             master.send(b'ORO1',struct.pack('<II',room,options));assert b'valid room options' in await master.until(b'OLE1')
-        master.send(b'OLT1',struct.pack('<I',room));assert b'2-4' in await master.until(b'OLE1')
         seats=[master]
         for i in range(1,count):
             c=await client();await c.join(room);seats.append(c)

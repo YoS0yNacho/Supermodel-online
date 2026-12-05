@@ -16,7 +16,7 @@ class Host {
  UDPsocket socket=nullptr; std::vector<Peer> peers; double rate=0,burst=0;
 public:
  explicit Host(const HostConfig& config) {
-  if(config.peers.size()<2 || config.peers.size()>16 || config.tickRate<5 || config.tickRate>60) return;
+  if(config.peers.empty() || config.peers.size()>16 || config.tickRate<5 || config.tickRate>60) return;
   socket=SDLNet_UDP_Open(config.port); if(!socket) return;
   rate=double(MaxEncodedSize+3*HeaderSize)*config.tickRate;burst=rate/4+MaxEncodedSize;
   for(auto& auth:config.peers) { Peer p;p.auth=auth;p.credit=burst;peers.push_back(p); }

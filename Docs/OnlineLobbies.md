@@ -581,7 +581,7 @@ link; that is the intent of the setting.
    They must have the selected exact ROM locally. Games are never downloaded
    or transferred by the relay. The GUI checks filenames/required parent;
    the normal ROM loader still performs actual contents/CRC validation.
-6. The roster displays MASTER/SLAVE and car numbers. With **2–16 Daytona players** (Scud: 2–8, or 2–16 in the optional Scud Race Plus 16-player mode, Sega Rally 2: 2–4 or 2–8 in the optional 8-player mode, Le Mans 24: 2–6, Dirt Devils: 2–4), only
+6. The roster displays MASTER/SLAVE and car numbers. With **1–16 Daytona players** (Scud: 1–8, or 1–16 in the optional Scud Race Plus 16-player mode, Sega Rally 2: 1–4 or 1–8 in the optional 8-player mode, Le Mans 24: 1–6, Dirt Devils: 1–4), only
    the creator can click **Start Link**. Until then everybody stays in the lobby.
 7. **Start Link automatically loads the chosen game on every joined cabinet.**
    The relay waits for both native channels from every member, then starts the
@@ -831,6 +831,7 @@ trouble does not count as a broken game link.
 
 The top-left Online positions panel lists online humans in each game's native
 race order, with permanent cabinet/name labels (`3P: name`, `1P: name`, etc.).
+It is hidden in one-player links, where a lone cabinet races alone.
 It covers all seven lobby selections across six ROM families and is independent of chat/F8 visibility. Update `relay.py` and all emulator clients together. See
 [OnlineRaceStandings.md](OnlineRaceStandings.md) for native-rank addresses,
 phase/stale-data behavior, transport limits and verification scope.

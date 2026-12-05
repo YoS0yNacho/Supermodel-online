@@ -70,8 +70,6 @@ async def test(players, fallback, latency, jitter):
         assert {r[0] for r in await master.snapshot()} == {room, model3}
         master.send(b'ORO1', struct.pack('<II', room, 1024))
         assert b'valid room options' in await master.until(b'OLE1')
-        master.send(b'OLT1', struct.pack('<I', room))
-        assert b'2-8' in await master.until(b'OLE1')
         seats = [master]
         for i in range(1, players):
             seats.append(await lobby(f'Slave {i+1}'))

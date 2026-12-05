@@ -138,7 +138,7 @@ unsigned CModel2Comm::IndyRelaySeat() const
   if (!m_indyOnline || !m_connected || !m_link) return 0;
   const int index = m_link->RelayIndex();
   const unsigned count = m_link->RelayCount();
-  return count >= 2 && count <= Indy500Online::Cabinets && index >= 0 && unsigned(index) < count ? unsigned(index+1) : 0;
+  return count >= 1 && count <= Indy500Online::Cabinets && index >= 0 && unsigned(index) < count ? unsigned(index+1) : 0;
 }
 
 void CModel2Comm::ResetSgt24hFreshness()
@@ -237,7 +237,7 @@ unsigned CModel2Comm::NativeRelaySeat()
   const unsigned count = m_link->RelayCount();
   if (index < 0) return 0;
   const unsigned seat = unsigned(index)+1;
-  if (count < 2 || count > (m_sgt24hOnline ? Sgt24hOnline::Cabinets : m_daytonaOnline ? DaytonaOnline::Cabinets : SrallycOnline::Cabinets) || seat > count ||
+  if (count < 1 || count > (m_sgt24hOnline ? Sgt24hOnline::Cabinets : m_daytonaOnline ? DaytonaOnline::Cabinets : SrallycOnline::Cabinets) || seat > count ||
       ((m_expectedSeat || m_expectedCount) && (seat != m_expectedSeat || count != m_expectedCount)))
   {
     FailNativeLink("relay assignment disagrees with the reserved roster");
@@ -399,8 +399,8 @@ bool CModel2Comm::ConfigureIndyOnline()
   m_indyConfigured = true;
   m_indyRaceUdp = m_link->IndyRaceUdp();
   const unsigned count = m_link->RelayCount();
-  if (count < 2 || count > Indy500Online::Cabinets) return FailIndyEntry("invalid Online roster");
-  if (count >= 2)
+  if (count < 1 || count > Indy500Online::Cabinets) return FailIndyEntry("invalid Online roster");
+  if (count >= 1)
   {
     // The native watchdog checks its predecessor's 0,1,2 sequence each frame.
     // Do not publish a burst of several received ring aggregates at once.
@@ -880,7 +880,7 @@ bool CModel2Comm::CheckIndyAge(uint64_t nowUs, uint64_t receivedUs)
 
 void CModel2Comm::TickIndyPlayout(int frameStart, int frameSize, int frameOffset, int dataSize, bool isMaster, bool isSlave, bool raceContext, unsigned slots)
 {
-  if (m_linkCount < 2 || m_linkCount > Indy500Online::Cabinets || (!isMaster && !isSlave) || dataSize != int(Indy500Online::PayloadSize))
+  if (m_linkCount < 1 || m_linkCount > Indy500Online::Cabinets || (!isMaster && !isSlave) || dataSize != int(Indy500Online::PayloadSize))
   {
     FailIndyPlayout("unexpected board mode/size");
     return;

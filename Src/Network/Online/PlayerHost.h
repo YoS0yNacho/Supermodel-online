@@ -33,7 +33,7 @@ public:
  bool Armed()const{return armed;}
  unsigned Status()const{return failed?3u:started?2u:1u;}
  bool Configure(const Config& c){
-  if(failed || stop || !bound || c.game>=10 || c.tick<5 || c.tick>60 || c.members.size()<2 || c.members.size()>Capacity(c.game))return false;
+  if(failed || stop || !bound || c.game>=10 || c.tick<5 || c.tick>60 || c.members.size()>Capacity(c.game))return false;
   for(size_t i=0;i<c.members.size();++i){bool a=false,b=false;for(unsigned j=0;j<16;++j){a|=c.members[i].ticket[j]!=0;b|=c.members[i].cookie[j]!=0;}if(!a||!b)return false;
    for(size_t j=0;j<i;++j)if(c.members[i].ticket==c.members[j].ticket || c.members[i].cookie==c.members[j].cookie)return false;
   }

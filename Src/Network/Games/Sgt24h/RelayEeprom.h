@@ -21,7 +21,7 @@ inline bool ValidSettings(const EepromImage& image,unsigned record) {
 // Caller must gate on the verified program and suppress disk NVRAM writes
 // for the entire online session. This helper alone does not enforce that.
 inline bool ConfigureRelayEeprom(EepromImage& image,unsigned seat,unsigned count) {
- if(count<2 || count>Cabinets || seat>=count || image[0]!=0x3353 ||
+ if(count<1 || count>Cabinets || seat>=count || image[0]!=0x3353 ||
     image[1]!=0x4132 || image[2]!=0x4906 || image[3]!=0)return false;
  const unsigned source=ValidSettings(image,PrimarySettings)?PrimarySettings:BackupSettings;
  if(!ValidSettings(image,source))return false;

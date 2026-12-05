@@ -194,7 +194,7 @@ void OnlineGui::Draw(const std::string& dir) {
       ImGui::BeginDisabled(current->state!=0);
       if(ImGui::Button("Leave lobby")) client.Leave();
       ImGui::SameLine();
-      ImGui::BeginDisabled(current->master!=s.self||current->members.size()<2||current->hostChecking||
+      ImGui::BeginDisabled(current->master!=s.self||current->hostChecking||
         (current->nativeSettingsSupported && NativeRoomSettings::CarLimit(current->game) && std::any_of(current->members.begin(),current->members.end(),[](const Online::Member& m){return !m.carNumber;})));
       if(ImGui::Button("Start Link")) client.Start(current->id);
       ImGui::EndDisabled();

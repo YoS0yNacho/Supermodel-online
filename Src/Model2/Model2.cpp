@@ -3079,7 +3079,7 @@ uint32_t CModel2::IndyNativeRoster() const
 {
   const unsigned players = Get32(m_workRAM,INDY_RACE_COUNT);
   const unsigned size = m_comm.ReadShared(3), self = m_comm.ReadShared(2);
-  if (m_comm.ReadShared(0) != 1 || size < 2 || size > Indy500Online::Cabinets ||
+  if (m_comm.ReadShared(0) != 1 || size < 1 || size > Indy500Online::Cabinets ||
       !self || self > size || !players || players > size) return 0;
   if (players==1) return 1u<<IndyRaceEntry::RingIndex(self,size);
   // The ROM's join code freezes a map from in-race player ordinal to a
@@ -3103,7 +3103,7 @@ uint32_t CModel2::IndyNativeRoster() const
 uint32_t CModel2::DaytonaNativeRoster() const
 {
   const unsigned size = m_comm.ReadShared(3), self = m_comm.ReadShared(2);
-  if (m_comm.ReadShared(0) != 1 || size < 2 || size > DaytonaOnline::Cabinets ||
+  if (m_comm.ReadShared(0) != 1 || size < 1 || size > DaytonaOnline::Cabinets ||
       !self || self > size) return 0;
   // Daytona has no per-race player selection: every cabinet in the
   // room participates, so the roster is all seats.
@@ -3910,7 +3910,7 @@ bool CModel2::PrepareSgt24hRelayRole()
   const unsigned seat=m_comm.NativeRelaySeat();
   if (!seat) return false;
   const unsigned count=m_comm.NativeRelayCount();
-  if (count<2 || count>Sgt24hOnline::Cabinets || seat>count)
+  if (count<1 || count>Sgt24hOnline::Cabinets || seat>count)
   {
     m_comm.FailNativeLink("invalid SGT roster");
     return false;

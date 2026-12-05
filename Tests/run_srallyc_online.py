@@ -67,8 +67,6 @@ async def test(count, latency, fallback):
         assert {r[0] for r in await master.snapshot()} == {room, indy}
         seats = [master]
         await await_view(master, room, (online.SRALLYC_DEFAULT_OPTIONS, 1))
-        master.send(b'OLT1', struct.pack('<I', room))
-        assert b'2-4' in await master.until(b'OLE1')
         for i in range(1, count):
             c = await lobby(f'Car {i+1}')
             assert c.hello == online.SRALLYC_RELAY_HELLO

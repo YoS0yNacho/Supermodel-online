@@ -407,7 +407,7 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           if(host && U32(b,0)==hostRoom){host->Stop();retiredHosts.push_back(host);host.reset();bindPending=armPending=false;std::lock_guard<std::mutex> lock(s->mutex);s->view.playerHost.reset();}
         } else if(kind=="OHR1") {
           Require(host && b.size()>=16 && U32(b,0)==hostRoom);
-          PlayerHost::Config config;config.game=U32(b,4);config.tick=s->hostTick.load();auto count=U32(b,12);Require(count>=2 && count<=16 && b.size()==16+32*count);
+          PlayerHost::Config config;config.game=U32(b,4);config.tick=s->hostTick.load();auto count=U32(b,12);Require(count>=1 && count<=16 && b.size()==16+32*count);
           for(uint32_t i=0;i<count;++i){PlayerHost::Member m;std::memcpy(m.ticket.data(),b.data()+16+32*i,16);std::memcpy(m.cookie.data(),b.data()+32+32*i,16);config.members.push_back(m);}
           if(host->Configure(config))armPending=true;
           else {std::vector<uint8_t> body;Put(body,hostRoom);Put(body,0);std::lock_guard<std::mutex> lock(s->mutex);s->outgoing.push_back(Frame("OHA1",body));}
@@ -503,7 +503,7 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           Require(NativeRoomSettings::Valid(game,roomOptions) && carNumber<=NativeRoomSettings::CarLimit(game));
           Require(game!=Indy500Online::Game || !NativeRoomSettings::HasRealPlayers(game,roomOptions) || indyNoCpuRelay || hostedIndy);
           Require(!Model2RelayGame(game) || !NativeRoomSettings::HasVideo60(roomOptions) || model2VideoRelay);
-          Require(game<Online::GameCount&&(available&(1u<<game))&&count>=2&&count<=Online::MaxPlayers(game)&&index<count);
+          Require(game<Online::GameCount&&(available&(1u<<game))&&count>=1&&count<=Online::MaxPlayers(game)&&index<count);
           Require(game!=Indy500Online::Game || (hostedIndy || (indy500Relay && (!withOptions || indyRoomRelay))));
           Require(game!=SrallycOnline::Game || (srallycRelay && !withHost && withNative && !route.native));
           Require(game!=Sgt24hOnline::Game || (sgt24hRelay && !withHost && withNative && !route.native));

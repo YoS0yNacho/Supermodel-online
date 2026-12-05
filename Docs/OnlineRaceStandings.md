@@ -3,7 +3,9 @@
 During an Online game, the positions panel shows the linked human players in
 native race order, with their lobby car number and player name (for example,
 `3P: Alice`). CPU opponents affect the game's ranking but are not listed.
-Chat visibility and the in-game chat mute do not hide the panel.
+Chat visibility and the in-game chat mute do not hide the panel. A
+one-player link does not show it at all: a lone cabinet has no online
+field to list.
 
 The panel is available for all eight lobby selections across seven ROM families:
 Daytona USA 2, Daytona USA 2 Power Edition, Scud Race, Scud Race Plus, Sega

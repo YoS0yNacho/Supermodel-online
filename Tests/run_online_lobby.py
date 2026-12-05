@@ -92,9 +92,6 @@ async def main():
         for game in range(online.INDY500_GAME):  # native Model 2 path in run_indy500_online.py
             master = await client(name='Master')
             room_id = await master.create(game)
-            master.send(b'OLT1', struct.pack('<I', room_id))
-            expected_range = f'2-{online.max_players_for_game(game)}'.encode()
-            assert expected_range in await master.until(b'OLE1')
             slave = await client(name='Slave')
             await slave.join(room_id)
             slave.send(b'OLT1', struct.pack('<I', room_id))
@@ -135,6 +132,30 @@ async def main():
             await wait_for(lambda: hub.rooms[room_id].board.failed)
             await hub.destroy(hub.rooms[room_id], 'test complete')
             print(f'PASS {online.GAMES[game][0]} master authorization, frozen role order, capability/game rejection, raw forwarding, disconnect, legacy isolation')
+
+        # One member: Start Link launches immediately; the relay loops the lone cabinet back.
+        solo = await client(name='Solo')
+        solo_room = await solo.create(0)
+        solo.send(b'OLT1', struct.pack('<I', solo_room))
+        a = online.LAUNCH.unpack(await solo.until(b'OLG1'))
+        assert a[:4] == (solo_room, 0, 0, 1) and a[4] != bytes(16), a
+        solo_chans = {}
+        for ch in (0, 1):
+            solo_chans[ch] = await board(port, 0, a[4], ch)
+        for ch, (r, _w) in solo_chans.items():
+            assert (await asyncio.wait_for(relay.read_frame(r), 3))[0] == b'HEL1'
+            kind, data, _ = await relay.read_frame(r)
+            assert kind == b'RLA1' and relay.READY.unpack(data) == (1, 0, 1, ch), (kind, data)
+        solo_payload = bytes([73]) * 848
+        solo_chans[0][1].write(relay.frame(b'NBD1', solo_payload))
+        assert (await asyncio.wait_for(relay.read_frame(solo_chans[1][0]), 3))[1] == solo_payload
+        assert not legacy.players and not legacy.started
+        solo.close()
+        for _r, w in solo_chans.values():
+            w.close()
+        await wait_for(lambda: hub.rooms[solo_room].board.failed)
+        await hub.destroy(hub.rooms[solo_room], 'test complete')
+        print('PASS solo Start Link: one member launches, READY count 1, NBD1 loops back to itself')
 
         # Lobby ping: OLQ2 polls carry a stamp and the client's last RTT; the hub echoes the
         # stamp (OLP2) before the snapshot and lists every member's RTT in ORP1 rows.

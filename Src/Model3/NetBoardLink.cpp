@@ -524,7 +524,7 @@ bool CNetBoardLink::OnRelayReady(const std::shared_ptr<CTCPConnection>& c, const
   unsigned maxPlayers = m_relayGUID==Sgt24hOnline::Guid ? Sgt24hOnline::Cabinets : indy ? Indy500Online::Cabinets : rally ? SrallycOnline::Cabinets : daytona ? DaytonaOnline::Cabinets : m_relayGUID==Srally2Research::Guid?8u:m_relayGUID==ScudResearch::Guid?ScudResearch::Capacity:0u;
   for (const char* game : {"daytona2", "dayto2pe", "scud", "scudplus", "srally2", "lemans24", "dirtdvls"})
     if (GameNetwork::GUID(game) == m_relayGUID) maxPlayers = GameNetwork::MaxCabinets(game);
-  if (ready.version!=RelayProtocol::Version || ready.count<2 || ready.count>maxPlayers || ready.index>=ready.count ||
+  if (ready.version!=RelayProtocol::Version || ready.count<1 || ready.count>maxPlayers || ready.index>=ready.count ||
       channel>1 || ready.channel!=channel || m_relayAssigned[channel] || m_relayFailed ||
       (m_relayCount && (m_relayCount!=ready.count || m_relayIndex!=ready.index))) return false;
   if (m_udp && (m_udp->Index()!=ready.index || m_udp->Count()!=ready.count))
@@ -574,7 +574,7 @@ bool CNetBoardLink::OnUdpConfig(const std::shared_ptr<CTCPConnection>& c,const u
  const bool indyRace=cfg.id==RelayProtocol::IndyRaceUdpConfigID;
  if(!hosted && n!=sizeof(cfg)) return false;
  std::lock_guard<std::mutex> lock(m_mutex);
- if(c!=m_output || m_udp || m_relayFailed || m_relayAssigned[0] || cfg.version!=1 || !cfg.port || cfg.port>65535 || cfg.count<2 || cfg.count>16 || cfg.index>=cfg.count) return false;
+ if(c!=m_output || m_udp || m_relayFailed || m_relayAssigned[0] || cfg.version!=1 || !cfg.port || cfg.port>65535 || cfg.count<1 || cfg.count>16 || cfg.index>=cfg.count) return false;
  bool nonzero=false;for(auto b:cfg.token) nonzero|=b!=0;if(!nonzero) return false;
  const bool indy=m_relayGUID==Indy500Online::Guid;
  if(indy && (!m_indyPoseUdp || hosted || cfg.count>Indy500Online::Cabinets)) return false;

@@ -106,7 +106,7 @@ public:
     c.nativeCar=car;Broadcast();return true;
    }
    if(kind=="OLT1"&&n==4&&Read(b)==settings.id){
-    if(id!=ownerId||state||order.size()<2){Error(id,"Only the master can start with at least two members.");return true;}
+    if(id!=ownerId||state||order.empty()){Error(id,"Only the master can start the link.");return true;}
     if(AllNative()&&NativeRoomSettings::CarLimit(settings.game)){for(auto member:order)if(!clients.at(member).nativeCar){Error(id,"Every player must select a unique CAR NUMBER before Start Link.");return true;}}
     std::vector<Member> auth;std::vector<Token> issued;
     try{for(auto member:order){Frozen f;f.name=clients.at(member).name;f.number=clients.at(member).number;f.nativeCar=AllNative()?clients.at(member).nativeCar:0;f.auth.adaptive=clients.at(member).adaptiveCapable;do{f.auth.ticket=Random();}while(std::find(issued.begin(),issued.end(),f.auth.ticket)!=issued.end());issued.push_back(f.auth.ticket);do{f.auth.cookie=Random();}while(std::find(issued.begin(),issued.end(),f.auth.cookie)!=issued.end());issued.push_back(f.auth.cookie);frozen.push_back(f);auth.push_back(f.auth);}}

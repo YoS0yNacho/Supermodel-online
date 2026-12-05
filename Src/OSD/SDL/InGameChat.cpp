@@ -258,7 +258,8 @@ void InGameChat::RenderOverlay() {
   }
 
   const uint64_t nowMs = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
-  const bool showStandings = m_standingVisible && snap.connected && !snap.closed &&
+  // A one-player link races alone: there is no online field to list.
+  const bool showStandings = m_standingVisible && snap.connected && !snap.closed && snap.count > 1 &&
     snap.standingsTimeMs && nowMs - snap.standingsTimeMs <= 2500 && !snap.standings.empty();
   if (hudAlpha <= 0.005f && !showStandings)
     return;

@@ -592,8 +592,8 @@ class Room:
             self.log('Cannot link: create a new lobby and restart clients first.')
             return False
         max_players = GAME_MAX_PLAYERS.get(GAMES[self.guid][0], MAX_PLAYERS) if self.guid in GAMES else MAX_PLAYERS
-        if not 2 <= len(self.players) <= max_players or any(len(c) != 2 for c in self.players.values()):
-            self.log(f'Cannot start: need 2-{max_players} cabinets, each with both channels connected.')
+        if not 1 <= len(self.players) <= max_players or any(len(c) != 2 for c in self.players.values()):
+            self.log(f'Cannot start: need 1-{max_players} cabinets, each with both channels connected.')
             return False
         players = list(self.players.values())
         indy = self.guid == INDY500_GUID
@@ -1947,7 +1947,7 @@ class Hub:
 
     def authorize(self, room, reason):
         """Reserve cabinet order and hand every member its one-session ticket."""
-        if room.host_mode == 3 or room.host_checking or room.state != 0 or not 2 <= len(room.members) <= max_players_for_game(room.game):
+        if room.host_mode == 3 or room.host_checking or room.state != 0 or not 1 <= len(room.members) <= max_players_for_game(room.game):
             return False
         if room.game in MODEL2_GAMES and room.options & VIDEO60_OPTION and not all(supports_room_video(room.game, m) for m in room.members):
             self.error(room.members[0], 'Update all room members before starting a 60 Hz Model 2 room.')
@@ -2308,8 +2308,8 @@ class Hub:
                 self.error(c, 'Only this lobby\'s master can Start Link.')
                 return
             max_players = max_players_for_game(room.game)
-            if room.host_checking or room.state != 0 or not 2 <= len(room.members) <= max_players:
-                self.error(c, f'Start Link needs 2-{max_players} joined cabinets in a waiting lobby.')
+            if room.host_checking or room.state != 0 or not 1 <= len(room.members) <= max_players:
+                self.error(c, f'Start Link needs 1-{max_players} joined cabinets in a waiting lobby.')
                 return
             self.authorize(room, 'master authorized Start Link')
             return

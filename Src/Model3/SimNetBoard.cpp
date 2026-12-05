@@ -277,7 +277,7 @@ void CSimNetBoard::RunFrame(void)
 
 			// if there are no other linked machines, only continue if Supermodel is linked to itself
 			// there might be more than one machine set to master which would cause glitches
-			if ((numMachines == 0) && ((port_in != port_out) || (addr_out != "127.0.0.1")))
+			if ((numMachines == 0) && !m_relay && ((port_in != port_out) || (addr_out != "127.0.0.1")))
 			{
 				ErrorLog("no slave machines detected. Make sure only one machine is set to master!");
 				m_state = State::error;
@@ -463,7 +463,7 @@ void CSimNetBoard::RunFrame(void)
 
 			// if there are no other linked machines, only continue if Supermodel is linked to itself
 			// there might be more than one machine set to master which would cause glitches
-			if ((numMachines.total == 0) && ((port_in != port_out) || (addr_out != "127.0.0.1")))
+			if ((numMachines.total == 0) && !m_relay && ((port_in != port_out) || (addr_out != "127.0.0.1")))
 			{
 				ErrorLog("no slave machines detected. Make sure only one machine is set to master!");
 				if (IsGame("dirtdvls"))
@@ -702,7 +702,7 @@ void CSimNetBoard::FinishAsyncTesting()
 {
 	const bool typeOne = m_gameType == GameType::one;
 	const unsigned total = m_asyncCount[0]; // number of OTHER machines
-	if ((!total && (port_in != port_out || addr_out != "127.0.0.1")) ||
+	if ((!total && !m_relay && (port_in != port_out || addr_out != "127.0.0.1")) ||
 		total == 255 || m_asyncIndex[0] > total ||
 		(!typeOne && (m_asyncCount[1] > total || m_asyncIndex[1] > m_asyncCount[1])))
 	{

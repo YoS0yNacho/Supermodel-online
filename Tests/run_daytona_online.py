@@ -71,7 +71,6 @@ async def check(count, latency, stream=False, udp=True, mixed=False):
         other = await old.create(online.SRALLYC_GAME)
         host.send(b'OLQ1'); assert {r[0] for r in await host.snapshot()} == {room, other}
         await await_view(host, room, (online.DAYTONA_DEFAULT_OPTIONS,1))
-        host.send(b'OLT1',struct.pack('<I',room)); assert b'2-8' in await host.until(b'OLE1')
         seats = [host]
         for i in range(1,count):
             suffix=bytes((ord('0')+i%4,))
