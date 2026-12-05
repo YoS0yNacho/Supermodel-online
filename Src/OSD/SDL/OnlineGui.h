@@ -4,7 +4,9 @@
 #include "Network/Online/LobbyClient.h"
 #include "Network/Online/ServerList.h"
 struct OnlineGui {
-  Online::LobbyClient client;
+  // The lobby connection survives launcher restarts (return-to-room after a
+  // race re-opens the GUI on the same live room), so it is process-wide.
+  static Online::LobbyClient client;
   Online::ServerList servers;
   char endpoint[256] = "onlinetest-useast.viewdns.net:1970";
   char player[32] = "Player";
@@ -13,6 +15,7 @@ struct OnlineGui {
   int game = 0;
   int udpHosting = 0, udpPort = 1971, hostTickRate = 20;  // self-host update rate ceiling, 5-60 Hz
   bool autoConnectPending = false;
+  bool focusRoomTab = false;  // one-shot: open this tab on the first frame
   bool spectate = false;
   bool cliRelayOverride = false;
   bool saveIdentityRequested = false;

@@ -79,6 +79,10 @@ public:
   void Create(uint32_t game, const std::string& title, bool selfHostUdp=false, uint16_t udpPort=1971, unsigned tickRate=20);
   void Join(uint32_t room);
   void Leave();
+  // The race is over (Return everyone / clean session end): clear the launch
+  // ticket so PollLaunch cannot re-open the game. The room connection itself
+  // stays up - everyone lands back in the same room.
+  void RaceOver();
   void Start(uint32_t room);
   void SetRoomOptions(uint32_t room, uint32_t options);
   void SetCarNumber(uint32_t room, uint32_t carNumber);

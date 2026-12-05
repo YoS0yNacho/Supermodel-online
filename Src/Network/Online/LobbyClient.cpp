@@ -428,11 +428,13 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           pending.clientVersion=String(b,72,64);
           pending.versionStatus=String(b,136,8);
         } else if(kind=="OHP1") {
-          Require(admitted && !collecting && b.size()==24 && !host);
-          hostRoom=U32(b,0);auto port=U32(b,4);Require(port>=1024 && port<=65535);
-          std::array<uint8_t,16> probe{};std::memcpy(probe.data(),b.data()+8,16);
-          host=std::make_shared<PlayerHost>(uint16_t(port),probe);bindPending=true;
-          std::lock_guard<std::mutex> lock(s->mutex);Require(s->view.room==hostRoom);s->view.playerHost=host;
+          Require(admitted && !collecting && b.size()==24);
+          if(!host){
+            hostRoom=U32(b,0);auto port=U32(b,4);Require(port>=1024 && port<=65535);
+            std::array<uint8_t,16> probe{};std::memcpy(probe.data(),b.data()+8,16);
+            host=std::make_shared<PlayerHost>(uint16_t(port),probe);bindPending=true;
+            std::lock_guard<std::mutex> lock(s->mutex);Require(s->view.room==hostRoom);s->view.playerHost=host;
+          } else Require(U32(b,0)==hostRoom); // already hosting this room (return-to-room re-handoff)
         } else if(kind=="OHD1") {
           Require(!route.native && admitted && !collecting && b.size()==100);
           Route next;next.native=true;next.game=U32(b,4);Require(next.game<Online::GameCount);next.host=std::to_string(b[16])+"."+std::to_string(b[17])+"."+std::to_string(b[18])+"."+std::to_string(b[19]);auto port=U32(b,12);Require(port>=1024&&port<=65535);next.port=uint16_t(port);std::memcpy(next.key.data(),b.data()+84,16);

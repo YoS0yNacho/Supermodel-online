@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <filesystem>
 
+Online::LobbyClient OnlineGui::client;
+
 namespace {
 bool ParseEndpointField(const char* text, std::string& normalized, std::string& host, uint16_t& port) {
   return text && Online::ServerList::Normalize(text, normalized) &&
@@ -52,7 +54,12 @@ bool OnlineGui::PollLaunch(const std::string& dir) {
   if(autoConnectPending) {
     std::string normalized, host; uint16_t port;
     autoConnectPending=false;
-    if(ParseEndpointField(endpoint,normalized,host,port) && HasPrintableText(player)) {error.clear();client.Connect(normalized,player,Available(dir),true);}
+    const auto live=client.Get();
+    if(live.connected || live.connecting) {
+      // Return-to-room: the lobby connection survived the race - reconnecting
+      // here would drop the master out of the room and destroy it.
+    }
+    else if(ParseEndpointField(endpoint,normalized,host,port) && HasPrintableText(player)) {error.clear();client.Connect(normalized,player,Available(dir),true);}
     else error="Enter the relay as host or host:port, for example onlinetest-useast.viewdns.net:1970.";
   }
   const auto s=client.Get();

@@ -22,8 +22,9 @@ public:
  struct Settings {uint32_t id=0,game=0,tick=20,ip=0;uint16_t port=0;std::string title;Token owner{};sockaddr_in directory{};};
  using Send=std::function<bool(uint32_t,const Bytes&)>;
  using Launch=std::function<bool(unsigned,unsigned,const std::vector<Member>&)>;
+ using Return=std::function<void()>;
  std::atomic<unsigned> listedCount{0},listedState{0};
- explicit PlayerRoom(Settings settings,Send send,Launch launch):settings(std::move(settings)),send(std::move(send)),launch(std::move(launch)){}
+ explicit PlayerRoom(Settings settings,Send send,Launch launch,Return onReturn={}):settings(std::move(settings)),send(std::move(send)),launch(std::move(launch)),onReturn(std::move(onReturn)){}
  static uint32_t Read(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
  static void Put(Bytes& b,uint32_t n){for(unsigned i=0;i<4;++i)b.push_back(uint8_t(n>>(8*i)));}
  static void Text(Bytes& b,const std::string& s,size_t n){auto start=b.size();b.resize(start+n);std::memcpy(b.data()+start,s.data(),std::min(s.size(),n-1));}
@@ -119,11 +120,25 @@ public:
    if(kind=="OLP1"&&!n){send(id,Frame("OLK1"));return true;}
    if(kind=="OLS1"&&n==160){Post(c.car,c.name,Chat(b,n));return true;}
    if(kind=="OLH4"&&n==4&&c.car==1&&Read(b)>=1&&Read(b)<=3)return true; // Actual native state is authoritative.
+   if(kind=="OLX1"&&!n&&c.car==1){EndRace();return true;} // Return everyone: race over, room stays.
    if(kind=="OLR1"&&n==8&&Read(b+4)<=1&&((Read(b+4)==1&&Read(b)>=1&&Read(b)<=40)||(Read(b+4)==0&&Read(b)==0))){
     frozen[c.car-1].rank=Read(b);frozen[c.car-1].rankTime=now;frozen[c.car-1].rankOwner=id;Bytes rows;Put(rows,uint32_t(frozen.size()));
     for(size_t i=0;i<frozen.size();++i){auto& f=frozen[i];Put(rows,uint32_t(i+1));Put(rows,now-f.rankTime<=2000000?f.rank:0);Text(rows,f.name,32);}send(id,Frame("OLB1",rows));return true;
    }
   }return false;
+ }
+ void EndRace(){
+  if(closed||state==0||state>=3)return;
+  // Keep the roster the still-connected lobby clients hold; drop only members
+  // whose lobby connection died during the race (crash / quit).
+  order.erase(std::remove_if(order.begin(),order.end(),[this](uint32_t id){return !clients.count(id);}),order.end());
+  if(ownerId&&!clients.count(ownerId))ownerId=0;
+  state=0;launchPending=false;deadline=0;frozenNative=false;frozen.clear();
+  Bytes e;Put(e,5);Put(e,1);const auto end=Frame("RLE1",e);
+  for(auto& cl:clients)if(cl.second.role==2)send(cl.first,end);
+  Post(0,"System","Race over - back in the lobby. Start Link when everyone is ready.");
+  Broadcast();
+  if(onReturn)onReturn();
  }
  void Drop(uint32_t id){auto it=clients.find(id);if(it==clients.end())return;
   if(it->second.role==1&&state==0&&!closed){order.erase(std::remove(order.begin(),order.end(),id),order.end());if(id==ownerId){closed=true;listedState=3;}else Broadcast();}
@@ -139,7 +154,7 @@ public:
 private:
  struct Client {uint32_t id=0,number=0,car=0,nativeCar=0,pingMs=0;unsigned role=0,requests=0;bool optionsCapable=false,nativeCapable=false,hornetCapable=false,raceCapable=false,pingCapable=false,adaptiveCapable=false,videoCapable=false;uint64_t window=Now();std::string name;};
  struct Frozen {Member auth;std::string name;uint32_t number=0,rank=0,rankOwner=0,nativeCar=0;uint64_t rankTime=0;};
- Settings settings;Send send;Launch launch;std::map<uint32_t,Client> clients;std::vector<uint32_t> order;std::vector<Frozen> frozen;std::vector<Bytes> history;
+ Settings settings;Send send;Launch launch;Return onReturn;std::map<uint32_t,Client> clients;std::vector<uint32_t> order;std::vector<Frozen> frozen;std::vector<Bytes> history;
  uint32_t ownerId=0,nextMember=1,seq=1,state=0,options=0;bool closed=false,launchPending=false,frozenNative=false;uint64_t deadline=0;
  static uint64_t Now(){return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(RelayUpnp::Clock::now().time_since_epoch()).count());}
  static bool Zero(const uint8_t* p){for(unsigned i=0;i<16;++i)if(p[i])return false;return true;}

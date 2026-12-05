@@ -122,6 +122,7 @@
 #include "Network/Online/LobbyClient.h"
 #include "Network/Online/LobbyReturn.h"
 #include "InGameChat.h"
+#include "OnlineGui.h"
 
 
 /******************************************************************************

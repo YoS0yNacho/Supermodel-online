@@ -371,7 +371,8 @@ async def main():
         c1.send(b'OLT1', struct.pack('<I', chat_room))
         la = online.LAUNCH.unpack(await c1.until(b'OLG1'))
         lb = online.LAUNCH.unpack(await c2.until(b'OLG1'))
-        c1.close(); c2.close()
+        # Lobby control connections stay up through the race: they are what
+        # carries both players back into the room after Return everyone.
 
         ig1_r, ig1_w = await asyncio.open_connection('127.0.0.1', port)
         ig2_r, ig2_w = await asyncio.open_connection('127.0.0.1', port)

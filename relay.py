@@ -1748,6 +1748,7 @@ class Lobby:
         self.next_chat_seq = 1
         self.rank_updates = {}  # ticket -> (rank, monotonic timestamp, writer)
         self.chat_clients = {}  # writer -> client dict
+        self.returning = False  # Return-everyone window: suppress disconnect chat
         # Fake latency and tick rate are relay-wide settings; every lobby's data link inherits them.
         self.board = Room(log=lambda line: log(f'LOBBY {ident}: {line}'),
                           latency_ms=latency_ms, jitter_ms=jitter_ms, tick_rate=tick_rate,
@@ -1974,6 +1975,7 @@ class Hub:
             self.error(room.members[0], 'Every player must select a unique CAR NUMBER before Start Link.')
             return False
         room.frozen_native_cars = {m['id']: m.get('native_car', 0) if all_native(room) else 0 for m in room.members}
+        room.returning = False
         room.options, room.indy_automatic_defaults = room.effective_options(), False
         room.state = 1
         room.deadline = time.monotonic() + self.launch_timeout
