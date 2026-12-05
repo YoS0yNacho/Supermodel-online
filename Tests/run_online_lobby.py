@@ -400,11 +400,23 @@ async def main():
         ig1_w.write(relay.frame(b'OLP1'))
         assert (await relay.read_frame(ig1_r))[0] == b'OLK1'
 
+        # A dropped chat connection announces "name disconnected"; the master's
+        # OLX1 ends the room normally so everyone else returns to Online.
+        ig2_w.close()
+        dropped = None
+        for _ in range(50):
+            mk_d, md_d, _ = await relay.read_frame(ig1_r)
+            if mk_d == b'OLM1':
+                dropped = online.CHAT_MSG.unpack(md_d)
+                break
+        assert dropped is not None and online.chat_text(dropped[3]) == 'System' and online.chat_text(dropped[4]) == 'Racer2 disconnected', dropped
+        ig1_w.write(relay.frame(b'OLX1'))
+        kind_end, data_end, _ = await relay.read_frame(ig1_r)
+        assert kind_end == b'RLE1' and struct.unpack_from('<II', data_end) == (5, 1), (kind_end, data_end)
         # Verify c3 in other_room never received chat_room's messages.
         c3.send(b'OLQ1')
         await c3.snapshot()
-        ig1_w.close(); ig2_w.close(); c3.close()
-        await hub.destroy(hub.rooms[chat_room], 'chat test complete')
+        ig1_w.close(); c3.close()
         await hub.destroy(hub.rooms[other_room], 'chat test complete')
         print('PASS lounge chat, lobby chat, late-join replay, room isolation, and RLC1 in-game UTF-8 chat; all Online lobby tests passed')
     finally:

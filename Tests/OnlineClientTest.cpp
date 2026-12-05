@@ -3,6 +3,7 @@
 #include "Network/Online/LobbyClient.h"
 #include "Network/Online/PlayerRoom.h"
 #include "Network/Online/RoomSettings.h"
+#include "Network/Online/LanDiscovery.h"
 #include "Network/RelayProtocol.h"
 #include "Model3/NetBoardLink.h"
 #include "OSD/Logger.h"
@@ -116,8 +117,8 @@ void TestSelfHostVersionCompatibility() {
 }
 void TestSelfHost(uint16_t port,unsigned game) {
   const std::string endpoint="127.0.0.1:"+std::to_string(port);
-  const uint64_t guids[]={0x5bf177da34878,0x5bf177da34875,0x5bf177da34876,0x5bf177da34877,0x5bf177da34879,0x5bf177da3487a,0x5bf177da3487b,0x5bf177da3487c,0x5bf177da3487d,Indy500Online::Guid};
-  const size_t sizes[]={848,848,1024,1024,2048,3264,2048,3584,1024,Indy500Online::PayloadSize};
+  const uint64_t guids[]={0x5bf177da34878,0x5bf177da34875,0x5bf177da34876,0x5bf177da34877,0x5bf177da34879,0x5bf177da3487a,0x5bf177da3487b,0x5bf177da3487c,0x5bf177da3487d,Indy500Online::Guid,SrallycOnline::Guid,DaytonaOnline::Guid,Sgt24hOnline::Guid};
+  const size_t sizes[]={848,848,1024,1024,2048,3264,2048,3584,1024,Indy500Online::PayloadSize,SrallycOnline::PayloadSize,DaytonaOnline::PayloadSize,Sgt24hOnline::PayloadSize};
   {
     // Self-hosted room (Hosting = "Self-host room + TCP/UDP"): after the relay's
     // reachability test the creator is handed off to its own PlayerHost
@@ -146,7 +147,7 @@ void TestSelfHost(uint16_t port,unsigned game) {
     const uint32_t chosen=NativeRoomSettings::Defaults(game) |
       (NativeRoomSettings::SupportsNoCollisions(game)?NativeRoomSettings::NoCollisions:0u) |
       (indy?NativeRoomSettings::RealPlayers:0u);
-    if(NativeRoomSettings::SupportsNoCollisions(game)||indy) {
+    if(NativeRoomSettings::SupportsNoCollisions(game)||indy||game==SrallycOnline::Game||game==DaytonaOnline::Game) {
       master.SetRoomOptions(hosted.room,chosen);
       for(auto* client : {&master,&slave}) Wait([&]{const auto view=client->Get();return view.rooms.size()==1&&view.rooms[0].options==chosen;});
       if(indy)Wait([&]{const auto view=third.Get();return view.rooms.size()==1&&view.rooms[0].options==chosen;});
@@ -157,7 +158,7 @@ void TestSelfHost(uint16_t port,unsigned game) {
     const auto a=master.Get(),b=slave.Get(),c=third.Get();
     assert(a.game==game&&b.game==game&&a.index==0&&b.index==1&&a.count==memberCount&&b.count==memberCount&&a.ticket!=b.ticket);
     if(indy)assert(c.game==game&&c.index==2&&c.count==memberCount&&c.ticket!=a.ticket&&c.ticket!=b.ticket);
-    if(NativeRoomSettings::SupportsNoCollisions(game))assert(a.roomOptions==chosen&&b.roomOptions==chosen&&NativeRoomSettings::HasNoCollisions(game,a.roomOptions));
+    if(NativeRoomSettings::SupportsNoCollisions(game))assert(a.roomOptions==chosen&&b.roomOptions==chosen&&NativeRoomSettings::HasNoCollisions(game,a.roomOptions));else if(game==SrallycOnline::Game||game==DaytonaOnline::Game)assert(a.roomOptions==chosen&&b.roomOptions==chosen);
     if(indy)assert(a.roomOptions==chosen&&b.roomOptions==chosen&&c.roomOptions==chosen&&NativeRoomSettings::HasRealPlayers(game,a.roomOptions));
     assert(a.gameEndpoint=="127.0.0.1:"+std::to_string(hostPort)&&b.gameEndpoint==a.gameEndpoint&&(!indy||c.gameEndpoint==a.gameEndpoint));
     const auto host=a.playerHost; // Main.cpp keeps the creator's host alive for the session
@@ -175,13 +176,64 @@ void TestSelfHost(uint16_t port,unsigned game) {
     std::cout<<"PASS self-hosted room: creator/joiner handoff -> hosted lobby/options/chat -> launch -> creator-hosted native ring: "<<Online::Games[game]<<std::endl;
   }
 }
+void TestLan(uint16_t port,unsigned game) {
+  // Relay-free LAN lobby: HostLan binds a PlayerHost (UPnP off), starts the
+  // UDP discovery beacon and self-connects the owner over loopback; guests
+  // ConnectLan straight to the host. Everything else (roster, chat, options,
+  // launch, tickets) is the same hosted-room state machine as mode 3.
+  const uint16_t hostPort=uint16_t(22000+(port*17+game*131)%30000);
+  const std::string title="LAN regression";
+  Online::LobbyClient host,guest;
+  host.HostLan(game,title,hostPort,"LAN Host",Online::GameMaskAll,20);
+  Wait([&]{const auto v=host.Get();if(!v.error.empty())std::cerr<<"lan host error: "<<v.error<<" status: "<<v.status<<std::endl;assert(v.error.empty());return v.connected&&v.hostedRoom&&v.room!=0;});
+  const auto h=host.Get();
+  assert(h.playerHost&&h.endpoint=="127.0.0.1:"+std::to_string(hostPort)&&h.directoryEndpoint.empty());
+  assert(h.rooms.size()==1&&h.rooms[0].id==h.room&&h.rooms[0].game==game&&h.rooms[0].name==title&&h.rooms[0].members.size()==1&&h.rooms[0].udpMode==3&&h.rooms[0].udpPort==hostPort);
+  // The beacon answers discovery queries with the live room summary.
+  Online::LanQuery query;Online::LanServer found;bool got=false;
+  for(unsigned i=0;i<50&&!got;++i){
+    query.Send();Online::LanServer srv;
+    while(query.Receive(srv))if(srv.port==hostPort){found=srv;got=true;break;}
+    if(!got)std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  assert(got);
+  assert(found.title==title&&found.hostName=="LAN Host"&&found.game==game&&found.state==0&&found.players==1&&found.maxPlayers==Online::MaxPlayers(game)&&!found.address.empty());
+  // Guest joins directly, exactly like the LAN tab's Join button.
+  guest.ConnectLan("127.0.0.1",hostPort,game,"LAN Guest",Online::GameMaskAll);
+  Wait([&]{const auto v=guest.Get();if(!v.error.empty())std::cerr<<"lan guest error: "<<v.error<<std::endl;assert(v.error.empty());return v.connected&&v.hostedRoom&&v.room==h.room;});
+  Wait([&]{return host.Get().rooms.size()==1&&host.Get().rooms[0].members.size()==2&&guest.Get().rooms.size()==1&&guest.Get().rooms[0].members.size()==2;});
+  assert(host.Get().rooms[0].members[0].name=="LAN Host"&&host.Get().rooms[0].members[1].name=="LAN Guest");
+  host.SendChat("LAN lobby chat");
+  Wait([&]{return !guest.Get().roomChat.empty()&&guest.Get().roomChat.back().text=="LAN lobby chat"&&guest.Get().roomChat.back().car==1;});
+  const uint32_t chosen=NativeRoomSettings::Defaults(game);
+  if(chosen){
+    host.SetRoomOptions(h.room,chosen);
+    Wait([&]{const auto v=guest.Get();return v.rooms.size()==1&&v.rooms[0].optionsSupported&&v.rooms[0].options==chosen;});
+  }
+  guest.Start(h.room);
+  Wait([&]{return !guest.Get().error.empty();}); // only the master may start
+  host.Start(h.room);
+  Wait([&]{return host.Get().launch&&guest.Get().launch;});
+  const auto hl=host.Get(),gl=guest.Get();
+  assert(hl.index==0&&gl.index==1&&hl.count==2&&gl.count==2&&hl.game==game&&gl.game==game);
+  assert(hl.gameEndpoint=="127.0.0.1:"+std::to_string(hostPort)&&gl.gameEndpoint==hl.gameEndpoint);
+  assert(!hl.ticket.empty()&&hl.ticket!=gl.ticket);
+  if(chosen)assert(hl.roomOptions==chosen&&gl.roomOptions==chosen);
+  guest.Leave();
+  Wait([&]{return !guest.Get().connected;});
+  host.Leave();
+  Wait([&]{return !host.Get().connected;});
+  std::this_thread::sleep_for(std::chrono::milliseconds(200)); // beacon/port teardown
+  std::cout<<"PASS LAN host/join/discovery/chat/options/launch: "<<Online::Games[game]<<std::endl;
+}
 int main(int argc,char**argv) {
   const std::string mode=argc>2?argv[2]:"";
-  assert(argc==2 || (argc==3 && (mode=="pre-sgt24h" || mode=="legacy-indy" || mode=="pre-srallyc" || mode=="pre-daytona" || mode=="pre-model2-video" || mode=="pre-indy-nocpu" || mode=="indy-nocpu" || mode=="self-host-only" || mode=="indy-self-host-only")));
+  assert(argc==2 || (argc==3 && (mode=="pre-sgt24h" || mode=="legacy-indy" || mode=="pre-srallyc" || mode=="pre-daytona" || mode=="pre-model2-video" || mode=="pre-indy-nocpu" || mode=="indy-nocpu" || mode=="self-host-only" || mode=="indy-self-host-only" || mode=="lan")));
   uint16_t port=uint16_t(std::stoi(argv[1]));std::string endpoint="127.0.0.1:"+std::to_string(port);
   TestSelfHostVersionCompatibility();
   if(mode=="indy-self-host-only") { TestSelfHost(port,Indy500Online::Game); return 0; }
-  if(mode=="self-host-only") { for(unsigned game : {0u,1u,7u,8u,Indy500Online::Game}) TestSelfHost(port,game); return 0; }
+  if(mode=="self-host-only") { for(unsigned game : {0u,1u,7u,8u,Indy500Online::Game,SrallycOnline::Game,DaytonaOnline::Game,Sgt24hOnline::Game}) TestSelfHost(port,game); return 0; }
+  if(mode=="lan") { for(unsigned game : {0u,SrallycOnline::Game}) TestLan(port,game); return 0; }
   if(argc==3) {
     constexpr auto legacy=Model2Rate::LegacyRelay;
     if(mode=="indy-nocpu") { TestModel2(port,2,true,false,false,false,false,Model2Rate::Native,false,false,true); TestModel2(port,2,true,false,false,false,false,Model2Rate::Native,false,true,true); }

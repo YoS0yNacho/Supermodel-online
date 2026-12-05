@@ -173,7 +173,7 @@ void OnlineGui::Draw(const std::string& dir) {
       const bool indy = current->game == Indy500Online::Game;
       const bool rally = current->game == SrallycOnline::Game;
       const bool daytona = current->game == DaytonaOnline::Game;
-      ImGui::TextWrapped("Hosting: %s",indy?"Central relay (TCP control, optional UDP motion)":(rally || daytona || current->game==Sgt24hOnline::Game)?"Central relay (native TCP ring)":current->hostChecking?"Testing TCP/UDP host reachability...":current->udpMode==3?"Creator-hosted room/chat + TCP/UDP":current->udpMode==2?"Creator-hosted TCP + UDP":current->udpMode==1?"Legacy UDP-only host":"Central relay");
+      ImGui::TextWrapped("Hosting: %s",current->hostChecking?"Testing TCP/UDP host reachability...":current->udpMode==3?"Creator-hosted room/chat + TCP/UDP":current->udpMode==2?"Creator-hosted TCP + UDP":current->udpMode==1?"Legacy UDP-only host":indy?"Central relay (TCP control, optional UDP motion)":(rally || daytona || current->game==Sgt24hOnline::Game)?"Central relay (native TCP ring)":"Central relay");
       for(size_t i=0;i<current->members.size();++i) {
         const auto& m=current->members[i];
         ImGui::TextColored(CarBadgeColor(uint32_t(i+1)),"[Link %u]",unsigned(i+1));
@@ -336,16 +336,12 @@ void OnlineGui::DrawCreateDialog(const std::string& dir,const Online::Snapshot& 
       const bool rally = unsigned(game) == SrallycOnline::Game;
       const bool daytona = unsigned(game) == DaytonaOnline::Game;
       const bool sgt = unsigned(game) == Sgt24hOnline::Game;
-      const bool model2 = Online::Model2RelayGame(unsigned(game));
-      if(model2 && !indy) {
-        ImGui::Text("Hosting: Central relay (TCP ring, 2-%u seats)", Online::MaxPlayers(unsigned(game)));
-        if((rally && !s.srallycRelay) || (daytona && !s.daytonaRelay) || (sgt && !s.sgt24hRelay)) ImGui::TextDisabled("This relay needs an update for %s.", Online::Titles[game]);
-      } else {
-        ImGui::SetNextItemWidth(300.0f*scale);
-        ImGui::Combo("Hosting",&udpHosting,"Central relay\0Self-host room + TCP/UDP (try UPnP)\0");
-        if(indy && udpHosting) ImGui::TextWrapped("Self-host uses the creator's native TCP ring. INDY 500 relay-only race-motion UDP is not used in self-hosted rooms.");
-      }
-      const bool selfHost = (!model2 || indy) && udpHosting != 0;
+      if((rally && !s.srallycRelay) || (daytona && !s.daytonaRelay) || (sgt && !s.sgt24hRelay)) ImGui::TextDisabled("This relay needs an update for %s.", Online::Titles[game]);
+      ImGui::SetNextItemWidth(300.0f*scale);
+      ImGui::Combo("Hosting",&udpHosting,"Central relay\0Self-host room + TCP/UDP (try UPnP)\0");
+      if(indy && udpHosting) ImGui::TextWrapped("Self-host uses the creator's native TCP ring. INDY 500 relay-only race-motion UDP is not used in self-hosted rooms.");
+      if((rally || daytona || sgt) && udpHosting) ImGui::TextWrapped("Self-host uses the creator's native TCP ring. Optional pose UDP stays with the central relay.");
+      const bool selfHost = udpHosting != 0;
       if(selfHost) {
         ImGui::SetNextItemWidth(110.0f*scale);
         ImGui::InputInt("Host TCP/UDP port",&udpPort,0,0);
@@ -356,7 +352,7 @@ void OnlineGui::DrawCreateDialog(const std::string& dir,const Online::Snapshot& 
         if(ImGui::IsItemHovered()) ImGui::SetTooltip("Network update rate ceiling for this room. Your host lowers it automatically (down to 10 Hz)\nwhile a player's connection or your upload is congested and restores it when the link is clean again.\nDefault 20 Hz; 60 Hz = one update per frame. Players keep moving smoothly at any rate.");
         ImGui::TextWrapped("The creator hosts the room, chat, standings and all TCP/UDP gameplay. Central only lists the room. TCP and UDP are tested at creation; failure switches the room to central relay hosting and announces it in chat. Your IP is shared with players.");
         if(udpPort<1024 || udpPort>65535) ImGui::TextDisabled("Enter a host port from 1024 to 65535.");
-      } else if(!model2) {
+      } else {
         ImGui::TextWrapped("The central relay hosts the room, chat and gameplay.");
       }
       ImGui::Spacing();

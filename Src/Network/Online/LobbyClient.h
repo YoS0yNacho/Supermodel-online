@@ -65,6 +65,13 @@ public:
   LobbyClient& operator=(const LobbyClient&) = delete;
   // Worker owns its socket and state: DNS/connect/IO never block the GUI.
   void Connect(const std::string& endpoint, const std::string& name, uint32_t available, bool asyncEnabled);
+  // LAN tab: host a relay-free lobby on this machine (owner self-connects over
+  // loopback and the room is advertised via the UDP beacon), or join a lobby
+  // found by LanQuery. No central relay is involved on either path.
+  void HostLan(uint32_t game, const std::string& title, uint16_t port, const std::string& name,
+               uint32_t available, unsigned tickRate = 20);
+  void ConnectLan(const std::string& host, uint16_t port, uint32_t game, const std::string& name,
+                  uint32_t available);
   void Disconnect();
   Snapshot Get() const;
   // tickRate: update rate ceiling (5-60 Hz) of a self-hosted room; the creator's host
@@ -103,6 +110,7 @@ public:
   RoomChatSnapshot Get() const;
   void SetStanding(NativeStanding standing);
   void SendChat(const std::string& message);
+  void EndSession();
 private:
   struct State;
   std::shared_ptr<State> state;

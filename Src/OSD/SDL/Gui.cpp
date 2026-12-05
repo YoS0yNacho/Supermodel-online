@@ -47,6 +47,7 @@
 #include "Main.h"
 #include "Gui.h"
 #include "OnlineGui.h"
+#include "LanGui.h"
 #include "Network/RelayProtocol.h"
 #include "Network/Online/RoomSettings.h"
 
@@ -1190,7 +1191,7 @@ static Game GetGame(const std::map<std::string, Game>& games, int selectedGameIn
     return {};
 }
 
-static void GUI(const ImGuiIO& io, Util::Config::Node& globalConfig, const std::map<std::string, Game>& games, const std::set<std::string>& ownedZips, int& selectedGameIndex, bool& exit, bool& saveSettings, SDL_Window* window, std::shared_ptr<CInputs>& inputs, KeyBindState& kb, CalibrationState& cal, bool closeRequested, bool& exitPromptOpen, PerGameState& perGame, OnlineGui& online)
+static void GUI(const ImGuiIO& io, Util::Config::Node& globalConfig, const std::map<std::string, Game>& games, const std::set<std::string>& ownedZips, int& selectedGameIndex, bool& exit, bool& saveSettings, SDL_Window* window, std::shared_ptr<CInputs>& inputs, KeyBindState& kb, CalibrationState& cal, bool closeRequested, bool& exitPromptOpen, PerGameState& perGame, OnlineGui& online, LanGui& lan)
 {
     ImVec4 clear_color = ImVec4(0.0f, 0.5f, 192/255.f, 1.00f);
 
@@ -1295,6 +1296,10 @@ static void GUI(const ImGuiIO& io, Util::Config::Node& globalConfig, const std::
     if (ImGui::BeginTabBar("MyTabBar", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
         if (ImGui::BeginTabItem("Online")) {
             online.Draw(globalConfig["ROMDirectory"].ValueAs<std::string>());
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("LAN")) {
+            lan.Draw(globalConfig["ROMDirectory"].ValueAs<std::string>(), online);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Core")) {
@@ -1532,6 +1537,7 @@ GuiResult RunGUI(const std::string& configPath, const Util::Config::Node& fileCo
     int selectedGame = -1;
     GuiResult result;
     OnlineGui online;
+    LanGui lan;
     LoadOnlineSettingsFromConfig(online, config);
     online.returnNotice = options.returnNotice;
     online.autoConnectPending = !options.relay.empty();
@@ -1592,7 +1598,7 @@ GuiResult RunGUI(const std::string& configPath, const Util::Config::Node& fileCo
             selectedGame = -1;
         }
 
-        GUI(io, config, games, ownedZips, selectedGame, exit, saveSettings, window, inputs, kb, cal, closeRequested, exitPromptOpen, perGame, online);
+        GUI(io, config, games, ownedZips, selectedGame, exit, saveSettings, window, inputs, kb, cal, closeRequested, exitPromptOpen, perGame, online, lan);
         StoreOnlineSettingsToConfig(online, config);
         if (online.saveIdentityRequested) {
             online.saveIdentityRequested = false;
@@ -1626,6 +1632,8 @@ GuiResult RunGUI(const std::string& configPath, const Util::Config::Node& fileCo
             }
             result.spectate = online.spectate;
             result.directoryRelay = online.launch.directoryEndpoint;
+            // A LAN session never recorded a central directory endpoint.
+            result.lanSession = online.launch.directoryEndpoint.empty();
             result.online = true;
             result.gameRelay = online.launch.gameEndpoint;
             result.playerHost = online.launch.playerHost;

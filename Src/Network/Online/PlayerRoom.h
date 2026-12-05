@@ -50,11 +50,12 @@ public:
    // AsyncNet flag plus capability bits 2..256 (options, native, adaptive tick,
    // Hornet, race, star, ping, Video60). Newer-than-known bits are rejected so
    // the owner never hosts a client it cannot serve.
-   if(kind==Srally2Research::LobbyHello&&n==60&&Read(b)==1&&(Read(b+4)&~(Model3GameMask|(settings.game==Indy500Online::Game?Indy500Bit:0u)))==0&&(Read(b+8)&1)&&!(Read(b+8)&~HelloCapabilityMask)&&state==0&&!closed){
+   if(kind==Srally2Research::LobbyHello&&n==60&&Read(b)==1&&(Read(b+4)&~(Model3GameMask|(settings.game==Indy500Online::Game?Indy500Bit:settings.game==SrallycOnline::Game?SrallycBit:settings.game==DaytonaOnline::Game?DaytonaBit:settings.game==Sgt24hOnline::Game?Sgt24hBit:0u)))==0&&(Read(b+8)&1)&&!(Read(b+8)&~HelloCapabilityMask)&&state==0&&!closed){
     bool owner=std::memcmp(b+44,settings.owner.data(),16)==0;
     if(!(Read(b+4)&(1u<<settings.game))||(!owner&&(!order.size()||!Zero(b+44)))||(owner&&ownerId)||order.size()>=Capacity())return false;
     if(owner&&ntohl(ip)!=0x7f000001)return false;
     c.optionsCapable=(Read(b+8)&2)!=0;c.nativeCapable=(Read(b+8)&4)!=0;c.hornetCapable=(Read(b+8)&16)!=0;c.raceCapable=(Read(b+8)&32)!=0;c.pingCapable=(Read(b+8)&128)!=0;c.adaptiveCapable=(Read(b+8)&8)!=0;c.videoCapable=(Read(b+8)&256)!=0;
+   if(!c.nativeCapable&&(settings.game==SrallycOnline::Game||settings.game==DaytonaOnline::Game||settings.game==Sgt24hOnline::Game))return false;
     if(owner && c.nativeCapable)options=NativeRoomSettings::Defaults(settings.game);
     if((options&NativeRoomSettings::Enabled)&&!c.nativeCapable){Error(id,"Update this client: native room settings are enabled.");return false;}
     if(NativeRoomSettings::CarLimit(settings.game)){for(unsigned car=1;car<=NativeRoomSettings::CarLimit(settings.game);++car){bool used=false;for(auto member:order)used|=clients.at(member).nativeCar==car;if(!used){c.nativeCar=car;break;}}}
@@ -65,7 +66,7 @@ public:
     if(options && !c.optionsCapable){Error(id,"Update this client: Secret Cars is enabled in this room.");return false;}
     c.name=Name(b+12,32);if(owner)ownerId=id;c.number=nextMember++;c.role=1;order.push_back(id);clients.emplace(id,c);
     send(id,Frame("HEL1"));Broadcast();for(auto& m:history)send(id,m);
-    if(owner)Post(0,"System","Self-host ready: room, chat, standings, launch and TCP/UDP gameplay use the creator. Central only lists this room.");
+    if(owner)Post(0,"System","Self-host ready: room, chat, standings, launch and gameplay use the creator.");
     return true;
    }
    if(kind=="RLC1"&&n==52&&Read(b)==1&&state>0&&state<3&&!closed){
@@ -144,7 +145,7 @@ private:
  static bool Zero(const uint8_t* p){for(unsigned i=0;i<16;++i)if(p[i])return false;return true;}
  static Token Random(){std::random_device r;Token t{};do{for(unsigned i=0;i<16;i+=4){auto x=r();for(unsigned j=0;j<4;++j)t[i+j]=uint8_t(x>>(j*8));}}while(Zero(t.data()));return t;}
  bool AllNative()const{if(state)return frozenNative;for(auto member:order)if(!clients.at(member).nativeCapable)return false;return !order.empty();}
- unsigned Capacity()const{return settings.game<2?16:settings.game==4?Srally2Research::StockCapacity:settings.game==5?6:settings.game==7?4:settings.game==8?ScudResearch::Capacity:settings.game==Indy500Online::Game?Indy500Online::Cabinets:8;}
+ unsigned Capacity()const{return settings.game<2?16:settings.game==4?Srally2Research::StockCapacity:settings.game==5?6:settings.game==7?4:settings.game==8?ScudResearch::Capacity:settings.game==Indy500Online::Game?Indy500Online::Cabinets:settings.game==SrallycOnline::Game?SrallycOnline::Cabinets:settings.game==DaytonaOnline::Game?DaytonaOnline::Cabinets:settings.game==Sgt24hOnline::Game?Sgt24hOnline::Cabinets:8;}
  uint32_t Car(uint32_t id)const{auto i=std::find(order.begin(),order.end(),id);return i==order.end()?0:uint32_t(i-order.begin()+1);}
  void Error(uint32_t id,const std::string& text){Bytes b;Text(b,text,160);send(id,Frame("OLE1",b));}
  void Snapshot(uint32_t id){auto it=clients.find(id);if(it==clients.end())return;Bytes b;Put(b,1);Put(b,it->second.number);Put(b,settings.id);send(id,Frame("OLB1",b));b.clear();

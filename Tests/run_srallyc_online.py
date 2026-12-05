@@ -53,9 +53,9 @@ async def test(count, latency, fallback):
         for c in (old, no_rom, no_settings):
             c.send(b'OLC1', online.CREATE.pack(g, title))
             assert b'ROM' in await c.until(b'OLE1')
-        for kind, mode in ((b'OLC2', 1), (b'OLC3', 2), (b'OLC4', 3)):
+        for kind, mode in ((b'OLC2', 1), (b'OLC3', 2)):
             master.send(kind, online.CREATE2.pack(g, title, mode, 1971))
-            assert b'central TCP relay' in await master.until(b'OLE1')
+            assert b'creator-hosted rooms only' in await master.until(b'OLE1')
         room = await master.create(g)
         for c in (old, no_rom, no_settings):
             c.send(b'OLQ1')

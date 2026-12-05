@@ -60,9 +60,9 @@ async def check(count, latency, stream=False, udp=True, mixed=False):
         for c in (old, no_exact, no_options, malformed):
             c.send(b'OLC1', online.CREATE.pack(lobby_game, title))
             assert b'ROM' in await c.until(b'OLE1')
-        for kind, mode in ((b'OLC2', 1), (b'OLC3', 2), (b'OLC4', 3)):
+        for kind, mode in ((b'OLC2', 1), (b'OLC3', 2)):
             host.send(kind, online.CREATE2.pack(lobby_game, title, mode, 1971))
-            why = b'--tcp-only' if not udp and mode==1 else b'central TCP relay'
+            why = b'--tcp-only' if not udp and mode==1 else b'creator-hosted rooms only'
             assert why in await host.until(b'OLE1')
         room = await host.create(lobby_game)
         for c in (old, no_exact):

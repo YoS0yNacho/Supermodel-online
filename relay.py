@@ -1892,6 +1892,7 @@ class Hub:
     async def destroy(self, room, reason):
         if self.rooms.pop(room.id, None) is None:
             return
+        normal_end = getattr(room, 'normal_end', False)
         if room.host_mode == 3 and room.directory_ready:
             # Expiring/removing a directory listing never stops a native room.
             await room.board.close()
@@ -1906,7 +1907,7 @@ class Hub:
         for cc in tuple(room.chat_clients.values()):
             with contextlib.suppress(OSError, RuntimeError):
                 if not cc['writer'].is_closing():
-                    cc['writer'].write(frame(b'RLE1', struct.pack('<II', 5, 0)))
+                    cc['writer'].write(frame(b'RLE1', struct.pack('<II', 5, 1 if normal_end else 0)))
             cc['writer'].close()
         room.chat_clients.clear()
         for member in room.members:
@@ -1915,7 +1916,7 @@ class Hub:
         await room.board.close()
         self.broadcast()
 
-    async def leave(self, c):
+    async def leave(self, c, dropped=False):
         room = self.rooms.get(c['room'])
         if room is None:
             c['room'] = 0
@@ -1929,6 +1930,8 @@ class Hub:
         else:
             room.members.remove(c)
             c['room'] = 0
+            if dropped:
+                self.post_room_chat(room, 0, 'System', f"{c['name']} disconnected")
             self.broadcast()
 
     def send_launch(self, member, room, index, endpoint=None):
@@ -2219,14 +2222,14 @@ class Hub:
                 if game == INDY500_GAME and mode in (1, 2):
                     self.error(c, 'INDY 500 supports full creator-hosted TCP rooms only (mode 3). Choose Central relay or full self-host.')
                     return
-                if game == SGT24H_GAME and mode:
-                    self.error(c, 'Super GT 24h requires the central TCP relay.')
+                if game == SGT24H_GAME and mode in (1, 2):
+                    self.error(c, 'Super GT 24h supports Central relay or full creator-hosted rooms only (mode 3).')
                     return
-                if game == DAYTONA_GAME and mode:
-                    self.error(c, 'Daytona USA requires the central TCP relay.')
+                if game == DAYTONA_GAME and mode in (1, 2):
+                    self.error(c, 'Daytona USA supports Central relay or full creator-hosted rooms only (mode 3).')
                     return
-                if game == SRALLYC_GAME and mode:
-                    self.error(c, 'Sega Rally Championship requires the central TCP relay.')
+                if game == SRALLYC_GAME and mode in (1, 2):
+                    self.error(c, 'Sega Rally Championship supports Central relay or full creator-hosted rooms only (mode 3).')
                     return
                 if len(self.rooms) >= 16:
                     self.error(c, 'Relay lobby limit reached (16).')
@@ -2399,7 +2402,7 @@ class Hub:
                     await asyncio.wait_for(writer.drain(), 5)
         finally:
             self.clients.pop(c['id'], None)
-            await self.leave(c)
+            await self.leave(c, dropped=True)
 
     async def chat_session(self, reader, writer, body):
         if len(body) != CHAT_JOIN.size:
@@ -2466,6 +2469,11 @@ class Hub:
                 elif kind == b'OLS1' and len(payload) == CHAT_SEND.size:
                     if room.id in self.rooms and room.state in (1, 2):
                         self.post_room_chat(room, car, assigned_name, chat_text(payload))
+                elif kind == b'OLX1' and not payload:
+                    # Master's explicit end: everyone else returns to Online.
+                    if car == 1 and room.id in self.rooms:
+                        room.normal_end = True
+                        await self.destroy(room, 'Session ended. Create a new lobby to play again.')
                 else:
                     raise ValueError('unknown/malformed chat command')
                 if writer.transport.get_write_buffer_size() > 32768:
@@ -2475,6 +2483,8 @@ class Hub:
             update = room.rank_updates.get(ticket)
             if update and update[2] is writer:
                 room.rank_updates.pop(ticket, None)
+            if room.id in self.rooms and not any(o['ticket'] == ticket for o in room.chat_clients.values()):
+                self.post_room_chat(room, 0, 'System', f'{assigned_name} disconnected')
 
     async def handle(self, reader, writer):
         task = asyncio.current_task()

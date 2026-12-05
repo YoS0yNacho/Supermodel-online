@@ -233,7 +233,8 @@ void InGameChat::RenderOverlay() {
 
   const auto now = Clock::now();
   const auto snap = m_client.Get();
-  if(snap.closed)m_returnToLobby=true;
+  const bool failedSession = snap.closed && !snap.error.empty();
+  if (snap.closed && snap.error.empty()) m_returnToLobby=true;
 
   const uint32_t newestSeq = snap.messages.empty() ? 0u : snap.messages.back().seq;
   if (newestSeq > m_lastSeenSeq) {
@@ -256,6 +257,7 @@ void InGameChat::RenderOverlay() {
       ? 0.92f
       : float(0.92 * (1.0 - (sinceActivity - kHoldSeconds) / kFadeSeconds));
   }
+  if (failedSession) hudAlpha = (std::max)(hudAlpha, 0.85f);
 
   const uint64_t nowMs = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
   // A one-player link races alone: there is no online field to list.
@@ -348,12 +350,15 @@ void InGameChat::RenderOverlay() {
         ImGui::TextDisabled("Online Chat (%s)", snap.status.c_str());
       }
       ImGui::Separator();
-      if (snap.connected && snap.car == 1) {
-        if (ImGui::Button("Return everyone to lobby"))
+      if ((snap.connected && snap.car == 1) || failedSession) {
+        if (ImGui::Button(snap.connected ? "Return everyone to lobby" : "Return to lobby"))
           ImGui::OpenPopup("End online session?");
         if (ImGui::BeginPopupModal("End online session?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-          ImGui::TextUnformatted("End this link and return all players to Online lobbies?");
+          ImGui::TextUnformatted(snap.connected
+            ? "End this link and return all players to Online lobbies?"
+            : "Leave this failed link and return to Online lobbies?");
           if (ImGui::Button("Return to lobby")) {
+            m_client.EndSession();
             m_returnToLobby = true;
             ImGui::CloseCurrentPopup();
           }

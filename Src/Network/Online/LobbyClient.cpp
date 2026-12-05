@@ -24,6 +24,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <random>
 #include <stdexcept>
 #include <thread>
 namespace Online {
@@ -38,7 +39,7 @@ using Socket = int;
 constexpr Socket Bad = -1;
 void Close(Socket s) { close(s); }
 #endif
-struct Route {std::string host;uint16_t port=0;std::array<uint8_t,16> key{};bool native=false;uint32_t game=0;};
+struct Route {std::string host;uint16_t port=0;std::array<uint8_t,16> key{};bool native=false;bool lan=false;uint32_t game=0;};
 struct SocketOwner { Socket socket = Bad; ~SocketOwner() { if (socket != Bad) Close(socket); } };
 void Put(std::vector<uint8_t>& b, uint32_t x) { for (int i=0;i<4;++i) b.push_back(uint8_t(x>>(8*i))); }
 uint32_t U32(const std::vector<uint8_t>& b, size_t p) {
@@ -191,6 +192,10 @@ bool OpenNonblockingSocket(const std::atomic<bool>& stop, const std::string& hos
 
 struct LobbyClient::State {
   std::atomic<bool> stop{false},back{false};
+  // LAN session parameters (set before the worker thread starts).
+  std::atomic<bool> lanMode{false};
+  uint32_t lanGame=0;
+  std::array<uint8_t,16> lanKey{};
   std::mutex mutex;
   Snapshot view;
   std::deque<std::vector<uint8_t>> outgoing;
@@ -212,6 +217,42 @@ void LobbyClient::Connect(const std::string& endpoint,const std::string& name,ui
   // cancels IO within 100 ms; an OS DNS resolver may finish later without touching UI.
   std::thread(&LobbyClient::Worker,state,host,port,name,available,enabled).detach();
 }
+void LobbyClient::ConnectLan(const std::string& host,uint16_t port,uint32_t game,const std::string& name,uint32_t available) {
+  Disconnect();
+  if(game>=GameCount||port<1024) { state->view.error="Invalid LAN game or host port."; return; }
+  state->lanMode=true;state->lanGame=game;state->lanKey={};
+  state->view.connecting=true;state->view.status="Connecting to LAN host...";
+  state->view.endpoint=host+":"+std::to_string(port);state->view.directoryEndpoint.clear();
+  std::thread(&LobbyClient::Worker,state,host,port,name,available,true).detach();
+}
+void LobbyClient::HostLan(uint32_t game,const std::string& title,uint16_t port,const std::string& name,uint32_t available,unsigned tickRate) {
+  Disconnect();
+  if(game>=GameCount||!(available&(1u<<game))||port<1024||title.empty()) {
+    state->view.error="Choose a game installed in your ROM folder, a lobby name and a host port from 1024 to 65535.";
+    return;
+  }
+  std::array<uint8_t,16> key{},probe{};uint32_t roomId=0;
+  try {
+    std::random_device r;
+    auto fill=[&](uint8_t* p,size_t n){for(size_t i=0;i<n;i+=4){auto x=r();for(unsigned j=0;j<4&&i+j<n;++j)p[i+j]=uint8_t(x>>(j*8));}};
+    fill(key.data(),16);fill(probe.data(),16);fill(reinterpret_cast<uint8_t*>(&roomId),4);
+    bool nz=false;for(unsigned i=0;i<16;++i)nz|=key[i]!=0;if(!nz)key[0]=1;
+    if(!roomId)roomId=1;
+  } catch(...) { state->view.error="Secure random unavailable; cannot host a LAN lobby."; return; }
+  auto host=std::make_shared<PlayerHost>(port,probe,false/*UPnP: LAN only*/);
+  for(unsigned i=0;i<80&&!host->Booted();++i)std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  if(!host->Bound()) { state->view.error="LAN port "+std::to_string(port)+" is unavailable (in use or blocked)."; return; }
+  PlayerRoom::Settings settings;
+  settings.id=roomId;settings.game=game;settings.tick=std::clamp(tickRate,5u,60u);settings.port=port;
+  settings.title=title;settings.owner=key; // directory stays zeroed: LAN has no central directory
+  if(!host->HostRoom(settings)) { state->view.error="LAN host could not start on port "+std::to_string(port)+"."; return; }
+  host->StartLanBeacon(name);
+  state->lanMode=true;state->lanGame=game;state->lanKey=key;
+  {std::lock_guard<std::mutex> l(state->mutex);
+    state->view.playerHost=host;state->view.connecting=true;state->view.status="Starting LAN host...";
+    state->view.endpoint="127.0.0.1:"+std::to_string(port);state->view.directoryEndpoint.clear();}
+  std::thread(&LobbyClient::Worker,state,std::string("127.0.0.1"),port,name,available,true).detach();
+}
 void LobbyClient::Queue(const char* id,std::vector<uint8_t> body) {
   std::lock_guard<std::mutex> lock(state->mutex);
   if(state->view.connected && !state->view.launch && state->outgoing.size()<16) {
@@ -220,7 +261,7 @@ void LobbyClient::Queue(const char* id,std::vector<uint8_t> body) {
 }
 void LobbyClient::Create(uint32_t game,const std::string& title,bool selfHostUdp,uint16_t udpPort,unsigned tickRate) { state->hostTick=std::clamp(tickRate,5u,60u); std::vector<uint8_t> b; Put(b,game); Text(b,title,64); Put(b,selfHostUdp?3:0); Put(b,selfHostUdp?udpPort:0); Queue("OLC4",b); }
 void LobbyClient::Join(uint32_t room) { std::vector<uint8_t> b; Put(b,room); Queue("OLJ1",b); }
-void LobbyClient::Leave() { bool native;{std::lock_guard<std::mutex> l(state->mutex);native=state->view.hostedRoom;}if(native)state->back=true;else Queue("OLL1"); }
+void LobbyClient::Leave() { bool native;{std::lock_guard<std::mutex> l(state->mutex);native=state->view.hostedRoom;}if(state->lanMode)Disconnect();else if(native)state->back=true;else Queue("OLL1"); }
 void LobbyClient::Start(uint32_t room) { std::vector<uint8_t> b; Put(b,room); Queue("OLT1",b); }
 void LobbyClient::SetRoomOptions(uint32_t room,uint32_t options) { std::vector<uint8_t> b; Put(b,room); Put(b,options); Queue("ORO1",b); }
 void LobbyClient::SetCarNumber(uint32_t room,uint32_t carNumber) { std::vector<uint8_t> b; Put(b,room); Put(b,carNumber); Queue("OCN1",b); }
@@ -238,6 +279,7 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
   struct Cleanup { ~Cleanup() { WSACleanup(); } } cleanup;
 #endif
   Route directory{serverHost,port,{},false},route=directory;
+  if(s->lanMode.load()){route.native=true;route.lan=true;route.game=s->lanGame;route.key=s->lanKey;}
   std::shared_ptr<PlayerHost> host;std::vector<std::shared_ptr<PlayerHost>> retiredHosts;
   uint32_t hostRoom=0;
   bool trySgt24h=true, tryIndyRoomOptions=true, trySrallyc=true, tryDaytona=true, tryModel2Video=true, tryIndyNoCpu=true;
@@ -247,10 +289,13 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
   constexpr const char* model2VideoReply="Supermodel Online lobby v1 M2VIDEO1 ";
   for(;;) try {
     const bool hostedIndy=route.native&&route.game==Indy500Online::Game;
+    const bool hostedSrallyc=route.native&&route.game==SrallycOnline::Game;
+    const bool hostedDaytona=route.native&&route.game==DaytonaOnline::Game;
+    const bool hostedSgt24h=route.native&&route.game==Sgt24hOnline::Game;
     SocketOwner owner;
     if(!OpenNonblockingSocket(s->stop,route.host,route.port,owner)) return;
     Socket fd=owner.socket;
-    std::vector<uint8_t> hello; Put(hello,1); Put(hello,available&(Online::Model3GameMask|(hostedIndy?Online::Indy500Bit:0u))); Put(hello,(enabled?1u:0u)|510u)/*2 options, 4 native, 8 adaptive tick rate, 16 Hornet, 32 race, 64 star fan-out, 128 ping, 256 Video60 room option*/; Text(hello,name,32);
+    std::vector<uint8_t> hello; Put(hello,1); Put(hello,available&(Online::Model3GameMask|(hostedIndy?Online::Indy500Bit:0u)|(hostedSrallyc?Online::SrallycBit:0u)|(hostedDaytona?Online::DaytonaBit:0u)|(hostedSgt24h?Online::Sgt24hBit:0u))); Put(hello,(enabled?1u:0u)|510u)/*2 options, 4 native, 8 adaptive tick rate, 16 Hornet, 32 race, 64 star fan-out, 128 ping, 256 Video60 room option*/; Text(hello,name,32);
     const bool hasIndy = !route.native && (available & Online::Indy500Bit);
     const bool requestIndyRoom = hasIndy && tryIndyRoomOptions;
     const bool requestSrallyc = !route.native && (available & Online::SrallycBit) && trySrallyc;
@@ -372,9 +417,9 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           Require(r.id&&r.game<Online::GameCount&&r.state<=3&&count>=1&&count<=Online::MaxPlayers(r.game)&&b.size()==84+count*36);
           for(uint32_t i=0;i<count;++i) r.members.push_back({U32(b,84+i*36),String(b,88+i*36,32)});
           Require(r.game!=Indy500Online::Game || ((indy500Relay || hostedIndy) && (available & Online::Indy500Bit)));
-          Require(r.game!=SrallycOnline::Game || srallycRelay);
-          Require(r.game!=Sgt24hOnline::Game || sgt24hRelay);
-          Require(r.game!=DaytonaOnline::Game || daytonaRelay);
+          Require(r.game!=SrallycOnline::Game || srallycRelay || hostedSrallyc);
+          Require(r.game!=Sgt24hOnline::Game || sgt24hRelay || hostedSgt24h);
+          Require(r.game!=DaytonaOnline::Game || daytonaRelay || hostedDaytona);
           Require(r.master==r.members[0].id);pending.rooms.push_back(std::move(r));
         } else if(kind=="ORV1") {
           // Version check: relay sends its repo version + our version + status.
@@ -434,9 +479,9 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           {
             auto& room=pending.rooms.back();Require(optRoom==room.id && !room.optionsSupported);
             Require(room.game!=Indy500Online::Game || indyRoomRelay || hostedIndy);
-            Require(room.game!=SrallycOnline::Game || srallycRelay);
-            Require(room.game!=Sgt24hOnline::Game || sgt24hRelay);
-            Require(room.game!=DaytonaOnline::Game || daytonaRelay);
+            Require(room.game!=SrallycOnline::Game || srallycRelay || hostedSrallyc);
+            Require(room.game!=Sgt24hOnline::Game || sgt24hRelay || hostedSgt24h);
+            Require(room.game!=DaytonaOnline::Game || daytonaRelay || hostedDaytona);
             room.options=optValue;Require(NativeRoomSettings::Valid(room.game,room.options));
             Require(!Model2RelayGame(room.game) || !NativeRoomSettings::HasVideo60(room.options) || model2VideoRelay);
             room.optionsSupported=true;
@@ -449,9 +494,9 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
             const auto roomIt=std::find_if(s->view.rooms.begin(),s->view.rooms.end(),[&](const Room& r){return r.id==optRoom;});
             Require(roomIt!=s->view.rooms.end() && roomIt->optionsSupported);
             Require(roomIt->game!=Indy500Online::Game || indyRoomRelay || hostedIndy);
-            Require(roomIt->game!=SrallycOnline::Game || srallycRelay);
-            Require(roomIt->game!=Sgt24hOnline::Game || sgt24hRelay);
-            Require(roomIt->game!=DaytonaOnline::Game || daytonaRelay);
+            Require(roomIt->game!=SrallycOnline::Game || srallycRelay || hostedSrallyc);
+            Require(roomIt->game!=Sgt24hOnline::Game || sgt24hRelay || hostedSgt24h);
+            Require(roomIt->game!=DaytonaOnline::Game || daytonaRelay || hostedDaytona);
             Require(NativeRoomSettings::Valid(roomIt->game,optValue));
             Require(!Model2RelayGame(roomIt->game) || !NativeRoomSettings::HasVideo60(optValue) || model2VideoRelay);
             roomIt->options=optValue;
@@ -464,9 +509,9 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           for(unsigned i=0;i<count;++i){const auto car=U32(b,16+8*i);Require(U32(b,12+8*i)==room.members[i].id && car<=NativeRoomSettings::CarLimit(room.game));
             if(car){Require(!(used&(1u<<(car-1))));used|=1u<<(car-1);}room.members[i].carNumber=car;}
           Require(room.game!=Indy500Online::Game || indyRoomRelay || hostedIndy);
-          Require(room.game!=SrallycOnline::Game || srallycRelay);
-          Require(room.game!=Sgt24hOnline::Game || sgt24hRelay);
-          Require(room.game!=DaytonaOnline::Game || daytonaRelay);
+          Require(room.game!=SrallycOnline::Game || srallycRelay || hostedSrallyc);
+          Require(room.game!=Sgt24hOnline::Game || sgt24hRelay || hostedSgt24h);
+          Require(room.game!=DaytonaOnline::Game || daytonaRelay || hostedDaytona);
           room.nativeSettingsReceived=true;room.nativeSettingsSupported=U32(b,4)!=0;
         } else if(kind=="OLU2") {
           Require(collecting && !pending.rooms.empty() && b.size()==16);auto& room=pending.rooms.back();Require(U32(b,0)==room.id);
@@ -482,7 +527,7 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           std::lock_guard<std::mutex> l(s->mutex);
           if(s->view.room!=pending.room) s->view.roomChat.clear();
           s->view.rooms=std::move(pending.rooms);s->view.self=pending.self;s->view.room=pending.room;s->view.pingMs=pingMs;
-          s->view.indyNoCpuRelay=indyNoCpuRelay||hostedIndy;s->view.sgt24hRelay=sgt24hRelay;s->view.indy500Relay=indy500Relay||hostedIndy;s->view.srallycRelay=srallycRelay;s->view.daytonaRelay=daytonaRelay;s->view.model2VideoRelay=model2VideoRelay;s->view.hostedRoom=route.native;s->view.connected=true;s->view.connecting=false;s->view.status=route.native?"Connected to creator (central: discovery only)":"Connected";
+          s->view.indyNoCpuRelay=indyNoCpuRelay||hostedIndy;s->view.sgt24hRelay=sgt24hRelay||hostedSgt24h;s->view.indy500Relay=indy500Relay||hostedIndy;s->view.srallycRelay=srallycRelay||hostedSrallyc;s->view.daytonaRelay=daytonaRelay||hostedDaytona;s->view.model2VideoRelay=model2VideoRelay;s->view.hostedRoom=route.native;s->view.connected=true;s->view.connecting=false;s->view.status=route.native?(route.lan?"Connected to LAN host":"Connected to creator (central: discovery only)"):"Connected";
         } else if(kind=="OLM1") {
           Require(b.size()==204&&!collecting);
           ChatMessage msg;
@@ -505,9 +550,9 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
           Require(!Model2RelayGame(game) || !NativeRoomSettings::HasVideo60(roomOptions) || model2VideoRelay);
           Require(game<Online::GameCount&&(available&(1u<<game))&&count>=1&&count<=Online::MaxPlayers(game)&&index<count);
           Require(game!=Indy500Online::Game || (hostedIndy || (indy500Relay && (!withOptions || indyRoomRelay))));
-          Require(game!=SrallycOnline::Game || (srallycRelay && !withHost && withNative && !route.native));
-          Require(game!=Sgt24hOnline::Game || (sgt24hRelay && !withHost && withNative && !route.native));
-          Require(game!=DaytonaOnline::Game || (daytonaRelay && !withHost && withNative && !route.native));
+          Require(game!=SrallycOnline::Game || (withNative && !withHost && (route.native ? hostedSrallyc : srallycRelay)));
+          Require(game!=Sgt24hOnline::Game || (withNative && !withHost && (route.native ? hostedSgt24h : sgt24hRelay)));
+          Require(game!=DaytonaOnline::Game || (withNative && !withHost && (route.native ? hostedDaytona : daytonaRelay)));
           std::string ticket;static constexpr char hex[]="0123456789abcdef";
           bool nonzero=false;for(size_t i=16;i<32;++i) { ticket+=hex[b[i]>>4];ticket+=hex[b[i]&15];nonzero|=b[i]!=0; } Require(nonzero);
           std::lock_guard<std::mutex> l(s->mutex);
@@ -532,7 +577,8 @@ void LobbyClient::Worker(std::shared_ptr<State> s,std::string serverHost,uint16_
     }
     return;
   } catch(const Route& next){route=next;continue;} catch(const std::exception& e) {
-    if(!s->stop) {std::lock_guard<std::mutex> l(s->mutex);s->view.connecting=false;s->view.connected=false;s->view.error=e.what();s->view.status="Disconnected";}
+    if(!s->stop) {std::lock_guard<std::mutex> l(s->mutex);s->view.connecting=false;s->view.connected=false;s->view.error=e.what();s->view.status="Disconnected";
+      if(s->lanMode.load()&&s->view.playerHost&&!s->view.launch)s->view.playerHost.reset();}
     return;
   }
 }
@@ -582,6 +628,20 @@ void RoomChatClient::SendChat(const std::string& message) {
   if (!state->view.closed && state->outgoing.size() < 16) {
     state->outgoing.push_back(Frame("OLS1", b));
     state->view.error.clear();
+  }
+}
+void RoomChatClient::EndSession() {
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    if (!state->view.connected || state->view.closed) return;
+    if (state->outgoing.size() < 16) state->outgoing.push_back(Frame("OLX1"));
+  }
+  for (int i = 0; i < 100; ++i) {
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      if (state->outgoing.empty() || state->view.closed) return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
 }
 void RoomChatClient::Worker(std::shared_ptr<State> s, std::string host, uint16_t port,
@@ -726,12 +786,18 @@ void RoomChatClient::Worker(std::shared_ptr<State> s, std::string host, uint16_t
           } else if (kind == "OLK1") {
             Require(admitted && b.empty());
           } else if (kind == "RLE1") {
+            const bool normalEnd = !admitted || (b.size() >= 8 && U32(b, 4) != 0);
             std::lock_guard<std::mutex> l(s->mutex);
             s->view.connecting = false;
             s->view.connected = false;
             if(s->host)s->host->Stop();
             s->view.closed = true;
-            s->view.status = "Room closed";
+            if (normalEnd) {
+              s->view.status = "Room closed";
+            } else {
+              s->view.error = "The online session failed; the connection was lost.";
+              s->view.status = "Disconnected";
+            }
             return;
           } else {
             throw std::runtime_error("Relay does not support Online chat; update relay.py/online_lobby.py");
@@ -749,6 +815,12 @@ void RoomChatClient::Worker(std::shared_ptr<State> s, std::string host, uint16_t
       s->view.connected = false;
       s->view.error = e.what();
       s->view.status = "Disconnected";
+      ChatMessage notice;
+      notice.seq = 0xffffffffu;
+      notice.scope = s->view.room;
+      notice.sender = "System";
+      notice.text = (s->view.player.empty() ? std::string("A player") : s->view.player) + " disconnected";
+      AppendChatUnique(s->view.messages, std::move(notice), 100);
     }
   }
 }

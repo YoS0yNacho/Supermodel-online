@@ -138,6 +138,7 @@ static Util::Config::Node s_runtime_config("Global");
 static bool s_returnToLobby = false;
 static std::string s_returnRelay;
 static std::string s_sessionDirectoryRelay, s_returnNotice;
+static bool s_sessionLan = false;
 static std::shared_ptr<Online::PlayerHost> s_playerHost;
 
 
@@ -1124,16 +1125,13 @@ int Supermodel(const Game &game, ROMSet *rom_set, IEmulator *Emu, CInputs *Input
 
     if (!quit && !s_runtime_config["NetRelay"].ValueAsDefault<std::string>("").empty())
     {
-      auto* model = dynamic_cast<CModel3*>(Emu);
-      auto* board = model ? model->GetNetBoard() : nullptr;
-      const auto* model2 = dynamic_cast<const CModel2*>(Emu);
-      if ((board && board->OnlineSessionFailed()) || (model2 && model2->OnlineSessionFailed()) ||
-          s_inGameChat.ReturnToLobbyRequested())
+      if (s_inGameChat.ReturnToLobbyRequested())
       {
         s_returnToLobby = true;
-        s_returnRelay = Online::ReturnRelay(s_sessionDirectoryRelay,
+        s_returnRelay = s_sessionLan ? std::string() : Online::ReturnRelay(s_sessionDirectoryRelay,
             s_runtime_config["NetRelay"].ValueAs<std::string>());
-        s_returnNotice = s_returnRelay != s_runtime_config["NetRelay"].ValueAs<std::string>()
+        s_returnNotice = s_sessionLan ? "LAN session ended. Host or join another lobby from the LAN tab."
+            : s_returnRelay != s_runtime_config["NetRelay"].ValueAs<std::string>()
             ? "Self-hosted session ended. Reconnecting to the previous relay/server. Start a new room to race again."
             : "Online session ended. Reconnecting to the previous relay/server. Start a new room to race again.";
         InfoLog("Online session ended; returning to the launcher.");
@@ -2482,6 +2480,7 @@ static ParsedCommandLine ParseCommandLine(int argc, char **argv)
 static int RunSession(int argc, char **argv)
 {
   s_sessionDirectoryRelay.clear();
+  s_sessionLan = false;
   struct ClearPlayerHost { ~ClearPlayerHost() { s_playerHost.reset(); } } clearPlayerHost;
   // Handled before anything else so that only the version is printed and nothing
   // is written to disk. The packaging scripts rely on this output.
@@ -2624,6 +2623,7 @@ static int RunSession(int argc, char **argv)
       cmd_line.config.Set("AsyncNet", true);
       s_playerHost = gui.playerHost;
       s_sessionDirectoryRelay = gui.directoryRelay;
+      s_sessionLan = gui.lanSession;
       cmd_line.config.Set("NetGameRelay", gui.gameRelay);
       cmd_line.config.Set("NetRelay", gui.relay);
       cmd_line.config.Set("NetRelayTicket", gui.ticket);
@@ -2974,7 +2974,10 @@ int main(int argc, char **argv)
     const int result = RunSession(int(args.size()), raw.data());
     if (!s_returnToLobby) return result;
     args = originalArgs;
-    args.emplace_back("-relay=" + s_returnRelay);
+    // A LAN session returns with no relay: skip -relay entirely (blank
+    // values are rejected by the parser) so the GUI opens without
+    // auto-connecting anywhere.
+    if (!s_returnRelay.empty()) args.emplace_back("-relay=" + s_returnRelay);
     args.emplace_back("-async-netboard");
   }
 }

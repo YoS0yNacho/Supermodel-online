@@ -215,6 +215,7 @@ SRC_FILES = \
 	Src/Model3/NetBoardLink.cpp \
 	Src/Model3/SimNetBoard.cpp \
 	Src/OSD/SDL/OnlineGui.cpp \
+	Src/OSD/SDL/LanGui.cpp \
 	Src/OSD/SDL/InGameChat.cpp \
 	Src/Network/Online/LobbyClient.cpp \
 	Src/Network/Games/GameNetBoard.cpp \

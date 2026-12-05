@@ -3,7 +3,53 @@
 Start Supermodel **without command-line arguments** to open the existing
 settings/game-selection GUI. The **Online** tab uses the relay for lobby control
 and chat. Gameplay uses the relay by default, with an optional creator-hosted
-TCP/UDP path.
+TCP/UDP path. Every game in the Create Lobby dialog offers **Self-host room
++ TCP/UDP**; the Model 2 native-ring games (Indy 500, Sega Rally
+Championship Rev C, Daytona USA Rev A, Super GT 24h) then race over the
+creator's TCP ring only, and their optional pose UDP stays central.
+
+## LAN tab (no relay needed)
+
+The **LAN** tab plays on a local network without running or contacting any
+relay. The hosting Supermodel process runs the whole lobby — room, chat,
+launch and the game link — and advertises it for automatic discovery.
+
+**Host**
+
+1. Open the **LAN** tab, pick a ROM installed in your folder, enter a lobby
+   name and a free TCP port (default **1970**), then click **Start hosting**.
+2. The lobby is advertised at once on UDP discovery port **1971**; other
+   players see it under **Lobbies on this network** within two seconds. Your
+   roster, chat, **Options** and **Start Link** work exactly like an Online
+   room.
+3. One lobby runs per Supermodel instance. **Stop hosting** closes it (also
+   when you leave the launcher).
+
+**Join**
+
+1. Open the **LAN** tab on another machine in the same network. Discovered
+   lobbies appear automatically with lobby name, host, address, game, player
+   count and status.
+2. Select one and click **Join Lobby** — no address typing. As online, you
+   need the exact ROM locally.
+3. The host clicks **Start Link**; every cabinet loads the game, gameplay
+   runs over the host's native TCP ring and the in-game chat connects to the
+   host. There is no central server anywhere in this path.
+
+Notes:
+
+- Discovery is a plain UDP broadcast/unicast on port **1971**; the lobby
+  itself uses the host's TCP port (default **1970**; the host's UDP port is
+  the same number). Allow both through the host firewall. Several Supermodel
+  instances on one machine share the discovery port.
+- LAN rooms follow the same rules as *Self-host room + TCP/UDP* on the
+  central relay: native-ring Model 2 games race over TCP, optional pose UDP
+  stays off and 60 Hz video remains central-relay only.
+- Returning to the launcher after a LAN race reopens the LAN tab without
+  auto-connecting anywhere; host or join a new lobby to race again.
+- Coverage: `python3 Tests/run_online_client.py --lan` exercises host,
+  discovery, join, chat, options and launch for Daytona USA 2 and Sega Rally
+  Championship Rev C.
 
 ## Saved servers
 
@@ -57,8 +103,9 @@ revision. Use a client and central `relay.py` that both advertise Daytona
 support. Older relays remain usable for their existing titles; they cannot
 create a Rev A Online room.
 
-1. In **Online → Create Lobby**, choose **Daytona USA (Rev A)**. This is a
-   central relay room for **2–8 cabinets**. Each cabinet needs the exact ROM.
+1. In **Online → Create Lobby**, choose **Daytona USA (Rev A)** for **2–8
+   cabinets**, central relay or **Self-host room + TCP/UDP**. Each cabinet
+   needs the exact ROM.
 2. The creator can set **Difficulty** (Easy, Normal, Hard, Hardest) and
    **Game mode** (Normal, Grand Prix, Endurance) under **Options**. Defaults
    are Normal / Normal. Seats are assigned from the booked roster when the
@@ -67,7 +114,8 @@ create a Rev A Online room.
    normal Coin and Start controls on each cabinet, and the wheel and pedal
    for selection. Online settings affect only this session; the client does
    not write the assigned roles/options to a cabinet's offline NVRAM.
-4. If a cabinet disconnects, the room ends; return to Online and create a
+4. If a cabinet disconnects, the room ends; the chat shows who
+   disconnected and **Return to lobby** goes back to Online to create a
    new one. Late joins, live master migration, manual car-number overrides,
    hosted-game routes and Model 3 gameplay modifiers do not apply to
    original Daytona. See [Room video rate](#room-video-rate-57524--60-hz-throttle-and-returning-to-online)
@@ -101,7 +149,8 @@ Older relays/clients continue to work with their existing games; they cannot
 create or join this new room.
 
 1. Go to **Online**, connect to the updated relay, and create a **Sega Rally
-   Championship (Rev C)** room. Other cabinets select the room and **Join
+   Championship (Rev C)** room (central relay or **Self-host room +
+   TCP/UDP**). Other cabinets select the room and **Join
    Lobby**. There are **2–4 driving seats**; join in the desired Link order.
 2. The creator can set **Difficulty** (Easy, Normal, Hard, Hardest) and **Game
    mode** (Normal, Short, Long) in **Options**. Defaults are Normal / Normal;
@@ -119,7 +168,7 @@ create or join this new room.
 The Rev C board always uses the complete ordered TCP ring: both RLJ2 channels
 agree on the reserved roster before the game boots its role, then FF/FE must
 agree with it. The relay forwards native 3,585-byte payloads on
-`1 → N → … → 2 → 1` without rearranging them. No creator hosting, adaptive tick
+`1 → N → … → 2 → 1` without rearranging them. No adaptive tick
 rate, Model 3 race overrides, or Indy compact board frames are used.
 `NOTLINK` and the hardware `RELAY` role are not driving seats. The room's
 emulated video rate defaults to 57.524 Hz.
@@ -666,6 +715,10 @@ addresses and no extra sockets are opened.
   the **same relay TCP port**, completely separate from the two `RLJ2` net-board
   channels, so `--latency-ms` fake game latency never delays chat and chat
   messages do not block the game-packet path.
+- When a member's connection fails, the room chat posts a **System** line
+  `name disconnected`, and a failed connection no longer forces the
+  emulator back to the lobby: the chat panel stays up with **Return to
+  lobby** to leave deliberately.
 
 Unsupported clones do not appear. Missing games are disabled in the selector;
 joining a lobby for an unavailable game is disabled and also checked by the
@@ -675,6 +728,9 @@ Disconnect Online before using the ordinary **Load game** button.
 ## Leaving, errors and multiple lobbies
 
 - **Leave lobby** keeps your relay connection; **Disconnect** leaves the server.
+- Update `relay.py` and emulator clients together: the room-close message
+  now distinguishes a normal end (everyone returns to Online) from a
+  failed connection (you stay in the game with **Return to lobby**).
 - If the creator leaves a waiting lobby, that lobby closes; there is no master
   migration. Other players may create/join another lobby.
 - One relay supports up to **16 separate GUI lobbies**, with game-specific capacity (Daytona editions: 16, Scud editions: 8 (Scud Race Plus 16-player mode: 16), Sega Rally 2: 4 (8-player mode: 8), Le Mans 24: 6, Dirt Devils: 4, INDY 500: 8).
@@ -770,8 +826,9 @@ GUI smoke test.
 
 The room master sets the **emulated video rate** in **Options → Emulated video
 (all cabinets) → Refresh rate** before starting the link. This applies to
-Model 3 rooms and the three central-relay Model 2 games (Indy 500, Sega Rally
-Championship Rev C, and Daytona USA Rev A).
+Model 3 rooms and the three Model 2 games (Indy 500, Sega Rally Championship
+Rev C, and Daytona USA Rev A) when the room runs on the central relay;
+creator-hosted Model 2 rooms keep the native rate.
 
 - **57.524 Hz (original hardware)** — the default.
 - **60 Hz** — runs the emulated frame clock about 4.3% faster. Not just a
@@ -814,11 +871,13 @@ before Start Link. Each cabinet is launched with `-lobby-options=1024` next to i
 on the UDP lane.
 
 If either board channel disconnects, the relay reports failure, or the HLE
-networking detects an unrecoverable link/start-sync error, the cabinet exits
-the game cleanly and reopens **Online**, reconnecting to the same relay.
-The old session is closed, not resumed: fresh lobbies get fresh tickets.
-This is also checked while the local emulator is paused. Ordinary Quit/window
-close still exits the application.
+networking detects an unrecoverable link/start-sync error, the cabinet now
+stays in the game instead of reopening **Online**: the chat shows a
+`name disconnected` line (posted by the relay to everyone still in the
+room, or locally when it is your own connection) and offers **Return to
+lobby** to leave deliberately. The old session is closed, not resumed:
+fresh lobbies get fresh tickets. Ordinary Quit/window close still exits
+the application.
 
 The master (Car 1) can press **Enter** to open the in-game chat panel, click
 **Return everyone to lobby**, then confirm **Return to lobby**. Ending the
